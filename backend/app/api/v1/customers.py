@@ -1,0 +1,510 @@
+"""
+客户管理路由
+"""
+from fastapi import APIRouter, Depends, HTTPException, status, Query
+from sqlalchemy.orm import Session
+from sqlalchemy import func, or_, and_
+from typing import Optional, List
+from datetime import datetime
+
+from app.core.database import get_db
+from app.core.security import oauth2_scheme, decode_token
+from app.models.customer import Customer, CustomerTag, customer_tag_relations
+from app.models.user import User
+from app.schemas import (
+    CustomerCreate, CustomerUpdate, CustomerResponse, CustomerListResponse,
+    CustomerTagCreate, CustomerTagResponse, FollowRecordCreate, FollowRecordResponse,
+    TransferCustomerRequest, CustomerFilterParams
+)
+
+router = APIRouter()
+
+
+def get_current_user_id(token: str = Depends(oauth2_scheme)) -> int:
+    """获取当前用户ID"""
+    payload = decode_token(token)
+    if not payload:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="无效的令牌"
+        )
+    return int(payload.get("sub"))
+
+
+@router.get("", response_model=dict)
+async def get_customers(
+    keyword: Optional[str] = Query(None, description="关键词搜索"),
+    type: Optional[str] = Query(None, description="客户类型"),
+    level: Optional[str] = Query(None, description="客户等级"),
+    status: Optional[str] = Query(None, description="客户状态"),
+    source: Optional[str] = Query(None, description="客户来源"),
+    owner_id: Optional[int] = Query(None, description="负责人ID"),
+    is_in_pool: Optional[int] = Query(None, description="是否在公海池"),
+    page: int = Query(1, ge=1, description="页码"),
+    page_size: int = Query(20, ge=1, le=100, description="每页数量"),
+    db: Session = Depends(get_db),
+    current_user_id: int = Depends(get_current_user_id)
+):
+    """获取客户列表"""
+    query = db.query(Customer).filter(Customer.is_deleted == 0)
+    
+    # 应用筛选条件
+    if keyword:
+        query = query.filter(
+            or_(
+                Customer.name.contains(keyword),
+                Customer.contact_name.contains(keyword),
+                Customer.contact_phone.contains(keyword)
+            )
+        )
+    if type:
+        query = query.filter(Customer.type == type)
+    if level:
+        query = query.filter(Customer.level == level)
+    if status:
+        query = query.filter(Customer.status == status)
+    if source:
+        query = query.filter(Customer.source == source)
+    if owner_id:
+        query = query.filter(Customer.owner_id == owner_id)
+    if is_in_pool is not None:
+        query = query.filter(Customer.is_in_pool == is_in_pool)
+    
+    # 统计总数
+    total = query.count()
+    
+    # 分页
+    customers = query.order_by(Customer.created_at.desc()).offset((page - 1) * page_size).limit(page_size).all()
+    
+    # 构建响应数据
+    items = []
+    for customer in customers:
+        owner = None
+        if customer.owner_id:
+            owner_user = db.query(User).filter(User.id == customer.owner_id).first()
+            if owner_user:
+                owner = {"id": owner_user.id, "real_name": owner_user.real_name}
+        
+        tags = []
+        for tag in customer.tags:
+            tags.append({
+                "id": tag.id,
+                "name": tag.name,
+                "color": tag.color
+            })
+        
+        items.append({
+            "id": customer.id,
+            "customer_no": customer.customer_no,
+            "name": customer.name,
+            "contact_name": customer.contact_name,
+            "contact_phone": customer.contact_phone,
+            "contact_email": customer.contact_email,
+            "type": customer.type,
+            "level": customer.level,
+            "status": customer.status,
+            "source": customer.source,
+            "owner": owner,
+            "tags": tags,
+            "is_in_pool": customer.is_in_pool,
+            "last_follow_at": customer.last_follow_at,
+            "next_follow_at": customer.next_follow_at,
+            "created_at": customer.created_at
+        })
+    
+    total_pages = (total + page_size - 1) // page_size
+    
+    return {
+        "code": 200,
+        "message": "查询成功",
+        "data": {
+            "items": items,
+            "total": total,
+            "page": page,
+            "page_size": page_size,
+            "total_pages": total_pages
+        }
+    }
+
+
+@router.post("", response_model=dict)
+async def create_customer(
+    data: CustomerCreate,
+    db: Session = Depends(get_db),
+    current_user_id: int = Depends(get_current_user_id)
+):
+    """创建客户"""
+    # 生成客户编号
+    count = db.query(func.count(Customer.id)).scalar()
+    customer_no = f"C{datetime.now().strftime('%Y%m%d')}{count + 1:04d}"
+    
+    # 创建客户
+    customer = Customer(
+        customer_no=customer_no,
+        name=data.name,
+        contact_name=data.contact_name,
+        contact_phone=data.contact_phone,
+        contact_email=data.contact_email,
+        address=data.address,
+        type=data.type,
+        level=data.level,
+        status=data.status,
+        source=data.source,
+        industry=data.industry,
+        scale=data.scale,
+        remark=data.remark,
+        owner_id=current_user_id,
+        created_by=current_user_id,
+        updated_by=current_user_id
+    )
+    
+    db.add(customer)
+    db.commit()
+    db.refresh(customer)
+    
+    # 添加标签关联
+    if data.tag_ids:
+        for tag_id in data.tag_ids:
+            tag = db.query(CustomerTag).filter(CustomerTag.id == tag_id).first()
+            if tag:
+                customer.tags.append(tag)
+        db.commit()
+    
+    return {
+        "code": 200,
+        "message": "创建成功",
+        "data": {
+            "id": customer.id,
+            "customer_no": customer.customer_no,
+            "name": customer.name,
+            "created_at": customer.created_at
+        }
+    }
+
+
+@router.get("/{customer_id}", response_model=dict)
+async def get_customer(
+    customer_id: int,
+    db: Session = Depends(get_db),
+    current_user_id: int = Depends(get_current_user_id)
+):
+    """获取客户详情"""
+    customer = db.query(Customer).filter(
+        Customer.id == customer_id,
+        Customer.is_deleted == 0
+    ).first()
+    
+    if not customer:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="客户不存在"
+        )
+    
+    owner = None
+    if customer.owner_id:
+        owner_user = db.query(User).filter(User.id == customer.owner_id).first()
+        if owner_user:
+            owner = {"id": owner_user.id, "real_name": owner_user.real_name}
+    
+    tags = []
+    for tag in customer.tags:
+        tags.append({
+            "id": tag.id,
+            "name": tag.name,
+            "color": tag.color
+        })
+    
+    return {
+        "code": 200,
+        "message": "查询成功",
+        "data": {
+            "id": customer.id,
+            "customer_no": customer.customer_no,
+            "name": customer.name,
+            "contact_name": customer.contact_name,
+            "contact_phone": customer.contact_phone,
+            "contact_email": customer.contact_email,
+            "address": customer.address,
+            "type": customer.type,
+            "level": customer.level,
+            "status": customer.status,
+            "source": customer.source,
+            "industry": customer.industry,
+            "scale": customer.scale,
+            "owner": owner,
+            "tags": tags,
+            "is_in_pool": customer.is_in_pool,
+            "last_follow_at": customer.last_follow_at,
+            "next_follow_at": customer.next_follow_at,
+            "remark": customer.remark,
+            "created_at": customer.created_at,
+            "updated_at": customer.updated_at
+        }
+    }
+
+
+@router.put("/{customer_id}", response_model=dict)
+async def update_customer(
+    customer_id: int,
+    data: CustomerUpdate,
+    db: Session = Depends(get_db),
+    current_user_id: int = Depends(get_current_user_id)
+):
+    """更新客户"""
+    customer = db.query(Customer).filter(
+        Customer.id == customer_id,
+        Customer.is_deleted == 0
+    ).first()
+    
+    if not customer:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="客户不存在"
+        )
+    
+    # 更新字段
+    update_data = data.model_dump(exclude_unset=True)
+    
+    # 处理标签
+    tag_ids = update_data.pop('tag_ids', None)
+    
+    for field, value in update_data.items():
+        if value is not None:
+            setattr(customer, field, value)
+    
+    customer.updated_by = current_user_id
+    customer.updated_at = datetime.now()
+    
+    # 更新标签
+    if tag_ids is not None:
+        customer.tags = []
+        for tag_id in tag_ids:
+            tag = db.query(CustomerTag).filter(CustomerTag.id == tag_id).first()
+            if tag:
+                customer.tags.append(tag)
+    
+    db.commit()
+    db.refresh(customer)
+    
+    return {
+        "code": 200,
+        "message": "更新成功",
+        "data": {
+            "id": customer.id,
+            "updated_at": customer.updated_at
+        }
+    }
+
+
+@router.delete("/{customer_id}", response_model=dict)
+async def delete_customer(
+    customer_id: int,
+    db: Session = Depends(get_db),
+    current_user_id: int = Depends(get_current_user_id)
+):
+    """删除客户"""
+    customer = db.query(Customer).filter(
+        Customer.id == customer_id,
+        Customer.is_deleted == 0
+    ).first()
+    
+    if not customer:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="客户不存在"
+        )
+    
+    customer.is_deleted = 1
+    customer.updated_by = current_user_id
+    customer.updated_at = datetime.now()
+    
+    db.commit()
+    
+    return {
+        "code": 200,
+        "message": "删除成功",
+        "data": None
+    }
+
+
+@router.post("/{customer_id}/transfer", response_model=dict)
+async def transfer_customer(
+    customer_id: int,
+    data: TransferCustomerRequest,
+    db: Session = Depends(get_db),
+    current_user_id: int = Depends(get_current_user_id)
+):
+    """转移客户"""
+    customer = db.query(Customer).filter(
+        Customer.id == customer_id,
+        Customer.is_deleted == 0
+    ).first()
+    
+    if not customer:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="客户不存在"
+        )
+    
+    # 检查新负责人是否存在
+    new_owner = db.query(User).filter(User.id == data.new_owner_id).first()
+    if not new_owner:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="新负责人不存在"
+        )
+    
+    customer.owner_id = data.new_owner_id
+    customer.is_in_pool = 0
+    customer.updated_by = current_user_id
+    customer.updated_at = datetime.now()
+    
+    db.commit()
+    
+    return {
+        "code": 200,
+        "message": "转移成功",
+        "data": {
+            "id": customer.id,
+            "new_owner_id": data.new_owner_id
+        }
+    }
+
+
+@router.post("/{customer_id}/claim", response_model=dict)
+async def claim_customer(
+    customer_id: int,
+    db: Session = Depends(get_db),
+    current_user_id: int = Depends(get_current_user_id)
+):
+    """领取客户（从公海池）"""
+    customer = db.query(Customer).filter(
+        Customer.id == customer_id,
+        Customer.is_deleted == 0,
+        Customer.is_in_pool == 1
+    ).first()
+    
+    if not customer:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="客户不存在或不在公海池"
+        )
+    
+    customer.owner_id = current_user_id
+    customer.is_in_pool = 0
+    customer.updated_by = current_user_id
+    customer.updated_at = datetime.now()
+    
+    db.commit()
+    
+    return {
+        "code": 200,
+        "message": "领取成功",
+        "data": {
+            "id": customer.id,
+            "owner_id": current_user_id
+        }
+    }
+
+
+@router.put("/{customer_id}/return-to-pool", response_model=dict)
+async def return_to_pool(
+    customer_id: int,
+    db: Session = Depends(get_db),
+    current_user_id: int = Depends(get_current_user_id)
+):
+    """退回公海池"""
+    customer = db.query(Customer).filter(
+        Customer.id == customer_id,
+        Customer.is_deleted == 0
+    ).first()
+    
+    if not customer:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="客户不存在"
+        )
+    
+    customer.owner_id = None
+    customer.is_in_pool = 1
+    customer.pool_entered_at = datetime.now()
+    customer.updated_by = current_user_id
+    customer.updated_at = datetime.now()
+    
+    db.commit()
+    
+    return {
+        "code": 200,
+        "message": "退回公海池成功",
+        "data": {
+            "id": customer.id
+        }
+    }
+
+
+# 客户标签管理
+@router.get("/tags/list", response_model=dict)
+async def get_customer_tags(
+    db: Session = Depends(get_db),
+    current_user_id: int = Depends(get_current_user_id)
+):
+    """获取客户标签列表"""
+    tags = db.query(CustomerTag).filter(
+        CustomerTag.is_deleted == 0,
+        CustomerTag.status == 1
+    ).order_by(CustomerTag.sort_order).all()
+    
+    items = []
+    for tag in tags:
+        items.append({
+            "id": tag.id,
+            "name": tag.name,
+            "color": tag.color,
+            "description": tag.description,
+            "sort_order": tag.sort_order
+        })
+    
+    return {
+        "code": 200,
+        "message": "查询成功",
+        "data": items
+    }
+
+
+@router.post("/tags", response_model=dict)
+async def create_customer_tag(
+    data: CustomerTagCreate,
+    db: Session = Depends(get_db),
+    current_user_id: int = Depends(get_current_user_id)
+):
+    """创建客户标签"""
+    # 检查标签名是否已存在
+    existing = db.query(CustomerTag).filter(
+        CustomerTag.name == data.name,
+        CustomerTag.is_deleted == 0
+    ).first()
+    
+    if existing:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="标签名称已存在"
+        )
+    
+    tag = CustomerTag(
+        name=data.name,
+        color=data.color,
+        description=data.description
+    )
+    
+    db.add(tag)
+    db.commit()
+    db.refresh(tag)
+    
+    return {
+        "code": 200,
+        "message": "创建成功",
+        "data": {
+            "id": tag.id,
+            "name": tag.name
+        }
+    }

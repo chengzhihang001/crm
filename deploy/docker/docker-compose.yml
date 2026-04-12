@@ -1,0 +1,82 @@
+# 法律服务 CRM 系统 - Docker Compose 配置
+version: '3.8'
+
+services:
+  # MySQL 数据库
+  mysql:
+    image: mysql:8.0
+    container_name: legal_crm_mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root123}
+      MYSQL_DATABASE: legal_crm
+      MYSQL_USER: ${MYSQL_USER:-legal_crm_user}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-legal_crm_pass}
+    ports:
+      - "3306:3306"
+    volumes:
+      - ./database/init.sql:/docker-entrypoint-initdb.d/init.sql
+      - mysql_data:/var/lib/mysql
+    networks:
+      - legal_crm_network
+    restart: always
+
+  # Redis 缓存
+  redis:
+    image: redis:7.0-alpine
+    container_name: legal_crm_redis
+    ports:
+      - "6379:6379"
+    networks:
+      - legal_crm_network
+    restart: always
+
+  # FastAPI 后端
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: legal_crm_backend
+    environment:
+      MYSQL_SERVER: mysql
+      MYSQL_PORT: 3306
+      MYSQL_USER: legal_crm_user
+      MYSQL_PASSWORD: legal_crm_pass
+      MYSQL_DATABASE: legal_crm
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      SECRET_KEY: ${SECRET_KEY:-change-this-in-production}
+    ports:
+      - "8000:8000"
+    depends_on:
+      - mysql
+      - redis
+    networks:
+      - legal_crm_network
+    restart: always
+    volumes:
+      - ./backend/app:/app/app
+      - ./uploads:/app/uploads
+
+  # Nginx 反向代理
+  nginx:
+    image: nginx:1.24-alpine
+    container_name: legal_crm_nginx
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/nginx/nginx.conf:/etc/nginx/nginx.conf
+      - ./frontend/dist:/usr/share/nginx/html
+      - ./ssl:/etc/nginx/ssl
+    depends_on:
+      - backend
+    networks:
+      - legal_crm_network
+    restart: always
+
+networks:
+  legal_crm_network:
+    driver: bridge
+
+volumes:
+  mysql_data:
