@@ -1,0 +1,333 @@
+{
+  "docid": "",
+  "doc_name": "",
+  "port": 8757,
+  "business_sheets": [
+    "主表",
+    "待完结",
+    "完结表",
+    "律所三方"
+  ],
+  "llm": {
+    "provider": "deepseek",
+    "model": "deepseek-flash",
+    "api_key": "",
+    "base_url": "https://api.deepseek.com/chat/completions",
+    "vision": true
+  },
+  "rules": {
+    "ems_shipping": {
+      "mail_date": "材料邮寄时间",
+      "tracking_no": "邮寄单号"
+    },
+    "summons": {
+      "hearing_date": "开庭时间"
+    },
+    "court_notice": {
+      "effective_date": "判决书生效时间",
+      "court": "立案法院"
+    },
+    "judgment": {
+      "judgment_date": "判决日",
+      "effective_date": "判决书生效时间"
+    },
+    "payment": {
+      "fee_date": "缴纳诉讼费时间"
+    },
+    "chat": {},
+    "other": {},
+    "filing_apply": {
+      "filing_date": "立案提交日期",
+      "court": "立案法院"
+    },
+    "filing_pass": {
+      "filing_pass_date": "立案通过时间"
+    }
+  },
+  "auto_match_score": 0.9,
+  "report": {
+    "enabled": true,
+    "time": "18:00",
+    "chat_name": "",
+    "chat_id": ""
+  },
+  "doc_search_keywords": [
+    "表",
+    "台账",
+    "进度",
+    "跟踪"
+  ],
+  "mappings": {
+    "主表": {
+      "tracking_no": "邮寄单号",
+      "mail_date": "材料邮寄时间",
+      "hearing_date": "开庭时间",
+      "judgment_date": "判决日",
+      "effective_date": "判决生效日",
+      "fee_date": "缴纳诉讼费时间",
+      "filing_date": "立案提交日期",
+      "court": "立案法院",
+      "filing_pass_date": "立案通过时间"
+    },
+    "待完结": {
+      "tracking_no": "邮寄单号",
+      "mail_date": "材料邮寄时间",
+      "hearing_date": "开庭时间",
+      "judgment_date": "判决日",
+      "fee_date": "缴纳诉讼费时间",
+      "filing_date": "立案提交日期",
+      "court": "立案法院",
+      "filing_pass_date": "立案通过时间",
+      "effective_date": "判决生效日"
+    },
+    "完结表": {
+      "tracking_no": "邮寄单号",
+      "mail_date": "材料邮寄时间",
+      "hearing_date": "开庭时间",
+      "effective_date": "判决生效日",
+      "fee_date": "缴纳诉讼费时间",
+      "filing_date": "立案提交日期",
+      "court": "立案法院",
+      "filing_pass_date": "立案通过时间",
+      "judgment_date": "判决日"
+    },
+    "律所三方": {
+      "tracking_no": "邮寄单号",
+      "mail_date": "材料邮寄时间",
+      "hearing_date": "开庭时间",
+      "effective_date": "判决书生效时间（年月日）",
+      "filing_date": "立案提交日期",
+      "court": "立案法院",
+      "filing_pass_date": "立案通过时间"
+    }
+  },
+  "match_keys": [
+    "client_name",
+    "case_no"
+  ],
+  "permissions": {
+    "enabled": true,
+    "sheets": {},
+    "columns": {
+      "主表": [
+        "O",
+        "Q",
+        "R",
+        "S",
+        "T",
+        "U",
+        "V",
+        "W",
+        "X",
+        "Y",
+        "Z",
+        "AA"
+      ],
+      "待完结": [
+        "O",
+        "Q",
+        "R",
+        "S",
+        "T",
+        "U",
+        "V",
+        "W",
+        "X",
+        "Y",
+        "Z",
+        "AA"
+      ],
+      "完结表": [
+        "O",
+        "P",
+        "Q",
+        "R",
+        "S",
+        "T",
+        "U",
+        "V",
+        "W",
+        "X",
+        "Y",
+        "Z",
+        "AA"
+      ],
+      "律所三方": [
+        "O",
+        "P",
+        "Q",
+        "R",
+        "S",
+        "T",
+        "U",
+        "V",
+        "W",
+        "X",
+        "Y",
+        "Z"
+      ]
+    },
+    "owner": {
+      "enabled": false,
+      "name": "",
+      "phone": "",
+      "sheets": {}
+    },
+    "court_search": {
+      "enabled": true
+    }
+  },
+  "archive": {
+    "enabled": true,
+    "auto_on_write": true,
+    "spaces": {
+      "主表": "A主表法律档案",
+      "待完结": "B待完结法律档案"
+    },
+    "subfolders": [
+      "证据材料",
+      "法律文书"
+    ],
+    "subfolder_aliases": {
+      "证据材料": [
+        "证据档案",
+        "证据资料",
+        "证据文件",
+        "证据"
+      ],
+      "法律文书": [
+        "法律文件",
+        "法律资料",
+        "文书材料",
+        "法律文书材料"
+      ]
+    },
+    "auto_create_subfolder": true,
+    "cleanup": {
+      "enabled": true,
+      "keep_days": 7,
+      "delete_source": true
+    },
+    "fallback": {
+      "enabled": true,
+      "dir": ""
+    }
+  },
+  "local_table": {
+    "hidden": {
+      "律所三方": [
+        "合同类型",
+        "简要情况-------各业务经理负责",
+        "启动服务日期",
+        "已服务天数",
+        "累计催收次数",
+        "是否发律师函",
+        "是否同意立案",
+        "立案进度----------童燕",
+        "案件执行情况----各业务经理负责",
+        "服务结果",
+        "法务专员",
+        "业务人员",
+        "备注（特别事项）",
+        "审核意见",
+        "代账情况"
+      ],
+      "主表": [
+        "合同类型",
+        "简要情况-------各业务经理负责",
+        "启动服务日期",
+        "已服务天数",
+        "累计催收次数",
+        "是否发律师函",
+        "是否同意立案",
+        "立案进度--------各业务经理填写",
+        "案件执行情况----各业务经理负责",
+        "备注（特别事项）",
+        "服务结果",
+        "法务专员",
+        "业务人员",
+        "服务机构（三方或自营）",
+        "审核意见",
+        "代账情况"
+      ],
+      "待完结": [
+        "合同类型",
+        "简要情况-------各业务经理负责",
+        "累计回款金额",
+        "启动服务日期",
+        "已服务天数",
+        "累计催收次数",
+        "是否发律师函",
+        "是否同意立案",
+        "立案进度----------各业务经理填写",
+        "案件执行情况----各业务经理负责",
+        "案件号",
+        "服务结果",
+        "法务专员",
+        "管护经理",
+        "服务机构（三方或自营）",
+        "审核意见",
+        "代账情况"
+      ],
+      "完结表": [
+        "合同类型",
+        "简要情况-------各业务经理负责",
+        "累计回款金额",
+        "启动服务日期",
+        "已服务天数",
+        "累计催收次数",
+        "是否发律师函",
+        "是否同意立案",
+        "立案进度----------各业务经理填写",
+        "案件执行情况----各业务经理负责",
+        "服务结果",
+        "法务专员",
+        "服务机构（三方或自营）",
+        "审核意见",
+        "代账情况"
+      ]
+    },
+    "lock_unfilled": false
+  },
+  "work_folder": "C:\\Users\\Administrator\\Desktop\\当日计划\\法律文书",
+  "admin_password": "36d3c0e10a8f3336$5311c5b3d364ca7be91035e487f2ceecf4d99967fc15a13c44f88e0ed201b806",
+  "remind": {
+    "enabled": true,
+    "color_rows": true,
+    "sheets": [
+      "主表",
+      "待完结"
+    ],
+    "rules": {
+      "filing": {
+        "on": true,
+        "days": 7
+      },
+      "mail": {
+        "on": true,
+        "days": 3
+      },
+      "fee": {
+        "on": false,
+        "days": 30
+      },
+      "hearing": {
+        "on": true,
+        "days": 60
+      },
+      "judgment": {
+        "on": true,
+        "days": 10
+      }
+    },
+    "ignore": []
+  },
+  "storage": {
+    "mode": "local",
+    "crm": {
+      "base_url": "http://127.0.0.1:8008",
+      "username": "admin",
+      "password": ""
+    }
+  }
+}

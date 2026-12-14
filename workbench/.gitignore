@@ -1,0 +1,36 @@
+﻿__pycache__/
+*.pyc
+writes.log
+writes.log.1
+config.json.bak
+config.json.tmp
+config.json
+aliases.json
+state.json
+state.json.tmp
+errors.log
+debug.log
+_build/
+dist/
+tools/wecom/node_modules/
+tools/wecom-home/
+# 企微助手运行期凭据（含加密密钥，禁止入库）
+initial_data/tools/wecom-home/
+startup_error.log
+auth_qr.png
+uploads/
+待归档/
+disk_index.json
+disk_index.json.tmp
+recognized/
+sheet_cache/
+notes_index.json
+notes_index.json.tmp
+daily_report/
+backup/
+runtime/
+# 立案进展查询的登录会话与截图（含敏感凭据）
+/court/
+unins000.*
+
+/安装前须知.txt
