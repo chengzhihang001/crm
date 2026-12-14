@@ -8,3 +8,4 @@ from app.models.payment import Payment, PaymentPlan, PaymentReminder
 from app.models.sales_target import SalesTarget, SalesPerformance
 from app.models.operation_log import OperationLog
 from app.models.backup import DatabaseBackup
+from app.models.case import Case, CaseNote, FieldDef

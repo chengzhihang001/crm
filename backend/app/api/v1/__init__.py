@@ -15,6 +15,8 @@ from app.api.v1.payments import router as payments_router
 from app.api.v1.sales_targets import router as sales_targets_router
 from app.api.v1.operation_logs import router as operation_logs_router
 from app.api.v1.backups import router as backups_router
+from app.api.v1.cases import router as cases_router
+from app.api.v1.field_defs import router as field_defs_router
 
 api_router = APIRouter()
 
@@ -53,3 +55,9 @@ api_router.include_router(operation_logs_router, prefix="/operation-logs", tags=
 
 # 数据备份
 api_router.include_router(backups_router, prefix="/backups", tags=["数据备份"])
+
+# 案件进度（原在线表格迁入库）
+api_router.include_router(cases_router, prefix="/cases", tags=["案件进度"])
+
+# 字段管理
+api_router.include_router(field_defs_router, prefix="/field-defs", tags=["字段管理"])

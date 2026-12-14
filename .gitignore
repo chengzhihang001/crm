@@ -1,0 +1,7 @@
+# 运行时（MySQL 免安装实例、备份、日志）
+_runtime/
+*.db
+__pycache__/
+*.pyc
+backend/reports/
+backend/.env
