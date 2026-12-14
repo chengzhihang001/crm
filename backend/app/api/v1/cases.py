@@ -95,6 +95,193 @@ async def list_cases(
     }
 
 
+# ---------------- 工作台同步接口（按来源表 + 原行号定位，供日志自动化系统切库） ----------------
+
+SOURCE_SHEETS = ('主表', '待完结', '完结表', '律所三方')
+
+
+class SyncPushBody(BaseModel):
+    sheet: str
+    row: int
+    values: dict
+
+
+class SyncNoteBody(BaseModel):
+    sheet: str
+    row: int
+    content: str
+    note_date: Optional[str] = ""
+    author: Optional[str] = ""
+
+
+def _get_case_by_source(db: Session, sheet: str, row: int) -> Case:
+    sheet = (sheet or '').strip()
+    if sheet not in SOURCE_SHEETS:
+        raise HTTPException(status_code=400, detail="未知来源表：%s" % sheet)
+    c = (db.query(Case)
+         .filter(Case.source_sheet == sheet, Case.source_row == row, Case.is_deleted == 0)
+         .first())
+    if not c:
+        raise HTTPException(status_code=404, detail="未找到来源表 %s 第 %s 行的案件" % (sheet, row))
+    return c
+
+
+def _cell_str(v: Any) -> str:
+    """数据库值 → 表格单元格文本（与原表写法保持一致：金额不带尾零）。"""
+    if v is None:
+        return ''
+    if isinstance(v, Decimal):
+        return format(v.normalize(), 'f')
+    return str(v)
+
+
+def _apply_case_values(db: Session, c: Case, values: dict, user: User) -> list:
+    """按与 PUT /{case_id} 相同的规则写系统字段 / 自定义字段，返回改动字段列表。"""
+    custom_codes = {code for (code,) in db.query(FieldDef.code).filter(
+        FieldDef.entity == 'case', FieldDef.is_system == 0).all()}
+    changed = []
+    extra = dict(c.extra or {})
+    for key, val in (values or {}).items():
+        if key in STORED_FIELDS:
+            if key in NUMERIC_FIELDS:
+                if val in (None, ''):
+                    val = None
+                else:
+                    try:
+                        val = Decimal(str(val))
+                    except InvalidOperation:
+                        raise HTTPException(status_code=400, detail="字段 %s 需要数值，收到：%s" % (key, val))
+            elif key in INT_FIELDS:
+                if val in (None, ''):
+                    val = None
+                else:
+                    try:
+                        val = int(float(val))
+                    except (TypeError, ValueError):
+                        raise HTTPException(status_code=400, detail="字段 %s 需要整数，收到：%s" % (key, val))
+            elif val is None:
+                val = ''
+            setattr(c, key, val)
+            changed.append(key)
+        elif key in custom_codes:
+            if val in (None, ''):
+                extra.pop(key, None)
+            else:
+                extra[key] = val
+            changed.append(key)
+        else:
+            raise HTTPException(status_code=400, detail="未知字段：%s" % key)
+    c.extra = extra
+    c.updated_by = user.id
+    return changed
+
+
+@router.get("/grid", response_model=dict)
+def grid_cases(db: Session = Depends(get_db),
+               current_user_id: int = Depends(get_current_user_id)):
+    """全量案件视图（给工作台同步本地缓存用）：按来源表分表，列字母与字段顺序一一对应。
+
+    列顺序与原「主表」在线表一致（含计算列「已服务天数」占位），
+    这样工作台里按列字母配置的权限/映射切库后照旧生效；「材料状态」追加在最后。
+    """
+    import re as _re
+    from datetime import date as _date
+
+    def col_letter(n: int) -> str:
+        s = ''
+        n += 1
+        while n:
+            n, r = divmod(n - 1, 26)
+            s = chr(65 + r) + s
+        return s
+
+    def service_days_of(text) -> str:
+        m = _re.match(r'^\s*(\d{4})\s*[年/\-.]\s*(\d{1,2})\s*[月/\-.]\s*(\d{1,2})', str(text or ''))
+        if not m:
+            return ''
+        try:
+            start = _date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+        except ValueError:
+            return ''
+        return str(max(0, (_date.today() - start).days))
+
+    cols = [(code, label, computed) for (code, label, ftype, computed, _help) in CASE_FIELD_SEED
+            if ftype != 'json']
+    headers = [{"letter": col_letter(i), "title": label} for i, (_c, label, _p) in enumerate(cols)]
+    sheets = {}
+    q = (db.query(Case).filter(Case.is_deleted == 0)
+         .order_by(Case.source_sheet, Case.source_row))
+    for c in q.all():
+        ent = sheets.setdefault(c.source_sheet, {"headers": headers, "rows": {}})
+        row = {}
+        for i, (code, _label, computed) in enumerate(cols):
+            if computed:
+                v = service_days_of(getattr(c, 'service_start_date', None)) if code == 'service_days' else ''
+            else:
+                v = _cell_str(getattr(c, code, None))
+            if v != '':
+                row[col_letter(i)] = v
+        if row:
+            ent["rows"][str(c.source_row)] = row
+    return {"code": 200, "message": "查询成功",
+            "data": {"sheets": sheets, "sheets_order": list(SOURCE_SHEETS)}}
+
+
+@router.get("/lookup", response_model=dict)
+def lookup_case(sheet: str, row: int, db: Session = Depends(get_db),
+                current_user_id: int = Depends(get_current_user_id)):
+    """按来源表 + 行号查案件（含跟进记录）。"""
+    c = _get_case_by_source(db, sheet, row)
+    notes = (db.query(CaseNote).filter(CaseNote.case_id == c.id, CaseNote.is_deleted == 0)
+             .order_by(CaseNote.id.desc()).all())
+    data = case_dict(c)
+    data["notes"] = [note_dict(n) for n in notes]
+    return {"code": 200, "message": "查询成功", "data": data}
+
+
+@router.post("/push", response_model=dict)
+def push_case(body: SyncPushBody, db: Session = Depends(get_db),
+              current_user_id: int = Depends(get_current_user_id)):
+    """按来源表 + 行号写字段（工作台上传队列的落库接口）。"""
+    c = _get_case_by_source(db, body.sheet, body.row)
+    user = db.query(User).filter(User.id == current_user_id).first()
+    changed = _apply_case_values(db, c, body.values, user)
+    db.add(OperationLog(user_id=current_user_id, username=user.username if user else None,
+                        operation_type='UPDATE', module='cases',
+                        description='工作台写入 %s 第%s行（%s）：%s' % (
+                            body.sheet, body.row, c.customer_name or '', ','.join(changed)),
+                        request_method='POST', status='success'))
+    db.commit()
+    db.refresh(c)
+    return {"code": 200, "message": "更新成功",
+            "data": {"id": c.id, "changed": changed, "case": case_dict(c)}}
+
+
+@router.post("/note", response_model=dict)
+def push_note(body: SyncNoteBody, db: Session = Depends(get_db),
+              current_user_id: int = Depends(get_current_user_id)):
+    """按来源表 + 行号追加跟进记录（工作台备注落库接口）。"""
+    c = _get_case_by_source(db, body.sheet, body.row)
+    content = (body.content or '').strip()
+    if not content:
+        raise HTTPException(status_code=400, detail="跟进内容不能为空")
+    user = db.query(User).filter(User.id == current_user_id).first()
+    author = (body.author or '').strip() or (
+        (user.real_name or user.username) if user else '')
+    note = CaseNote(case_id=c.id, content=content,
+                    note_date=(body.note_date or '').strip() or datetime.now().strftime('%Y-%m-%d'),
+                    author=author, client=c.customer_name, debtor=c.debtor_name,
+                    case_no=c.case_no, created_by=current_user_id)
+    db.add(note)
+    db.add(OperationLog(user_id=current_user_id, username=user.username if user else None,
+                        operation_type='CREATE', module='case_notes',
+                        description='工作台新增 %s 第%s行 跟进记录' % (body.sheet, body.row),
+                        request_method='POST', status='success'))
+    db.commit()
+    db.refresh(note)
+    return {"code": 200, "message": "添加成功", "data": note_dict(note)}
+
+
 @router.get("/{case_id}", response_model=dict)
 async def get_case(case_id: int, db: Session = Depends(get_db),
                    current_user_id: int = Depends(get_current_user_id)):
