@@ -56,6 +56,7 @@ class Case(Base):
 
     # ---- 新增的业务状态字段（原表格靠字体颜色表达） ----
     material_status = Column(String(20), nullable=True, default='', comment='材料状态（原债务人名称颜色语义）')
+    row_color = Column(String(20), nullable=True, default='', comment='行标色 ARGB（原在线表格行背景色，工作台同步）')
 
     # ---- 自定义字段与系统字段 ----
     extra = Column(JSON, nullable=True, comment='自定义字段值（按 field_defs.code 存取）')

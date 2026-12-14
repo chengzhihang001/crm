@@ -114,6 +114,12 @@ class SyncNoteBody(BaseModel):
     author: Optional[str] = ""
 
 
+class SyncColorBody(BaseModel):
+    sheet: str
+    row: int
+    color: Optional[str] = ""
+
+
 def _get_case_by_source(db: Session, sheet: str, row: int) -> Case:
     sheet = (sheet or '').strip()
     if sheet not in SOURCE_SHEETS:
@@ -212,7 +218,9 @@ def grid_cases(db: Session = Depends(get_db),
     q = (db.query(Case).filter(Case.is_deleted == 0)
          .order_by(Case.source_sheet, Case.source_row))
     for c in q.all():
-        ent = sheets.setdefault(c.source_sheet, {"headers": headers, "rows": {}})
+        ent = sheets.setdefault(c.source_sheet, {"headers": headers, "rows": {}, "row_colors": {}})
+        if c.row_color:
+            ent.setdefault("row_colors", {})[str(c.source_row)] = c.row_color
         row = {}
         for i, (code, _label, computed) in enumerate(cols):
             if computed:
@@ -225,6 +233,28 @@ def grid_cases(db: Session = Depends(get_db),
             ent["rows"][str(c.source_row)] = row
     return {"code": 200, "message": "查询成功",
             "data": {"sheets": sheets, "sheets_order": list(SOURCE_SHEETS)}}
+
+
+@router.post("/color", response_model=dict)
+def set_row_color(body: SyncColorBody, db: Session = Depends(get_db),
+                  current_user_id: int = Depends(get_current_user_id)):
+    """工作台行标色落库（按来源表 + 原行号）：color 为 ARGB，传空表示清除。"""
+    c = _get_case_by_source(db, body.sheet, body.row)
+    color = (body.color or '').strip().upper()
+    allowed = {'', 'FFFF4D4D', 'FF33CC33', 'FFFFD400', 'FF4D94FF'}
+    if color not in allowed:
+        raise HTTPException(status_code=400, detail='不支持的标色：%s' % body.color)
+    c.row_color = color
+    c.updated_by = current_user_id
+    user = db.query(User).filter(User.id == current_user_id).first()
+    db.add(OperationLog(user_id=current_user_id, username=user.username if user else None,
+                        operation_type='UPDATE', module='cases',
+                        description='工作台设置 %s 第%s行 行标色：%s' % (
+                            body.sheet, body.row, color or '清除'),
+                        request_method='POST', status='success'))
+    db.commit()
+    return {"code": 200, "message": "更新成功",
+            "data": {"sheet": body.sheet, "row": body.row, "color": c.row_color or ''}}
 
 
 @router.get("/lookup", response_model=dict)
