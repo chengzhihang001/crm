@@ -5,3 +5,4 @@ __pycache__/
 *.pyc
 backend/reports/
 backend/.env
+frontend/dist/

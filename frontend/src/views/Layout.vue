@@ -1,7 +1,9 @@
 <template>
   <el-container class="layout-container">
+    <!-- 移动端遮罩 -->
+    <div v-if="sidebarShow" class="sidebar-mask" @click="sidebarShow = false"></div>
     <!-- 侧边栏 -->
-    <el-aside width="220px" class="sidebar">
+    <el-aside width="220px" class="sidebar" :class="{ show: sidebarShow }">
       <div class="sidebar-header">
         <div class="logo-wrapper">
           <div class="logo-icon">
@@ -19,7 +21,8 @@
         class="sidebar-menu"
         background-color="transparent"
         text-color="#bfcbd9"
-        active-text-color="#667eea"
+        active-text-color="#7fd1b0"
+        @select="sidebarShow = false"
       >
         <div class="menu-section">
           <div class="menu-section-title">主菜单</div>
@@ -27,6 +30,12 @@
             <div class="menu-item-content">
               <el-icon class="menu-icon"><HomeFilled /></el-icon>
               <span>首页</span>
+            </div>
+          </el-menu-item>
+          <el-menu-item index="/cases">
+            <div class="menu-item-content">
+              <el-icon class="menu-icon"><List /></el-icon>
+              <span>案件进度</span>
             </div>
           </el-menu-item>
           <el-menu-item index="/customers">
@@ -98,6 +107,9 @@
             <el-menu-item index="/system/backups">
               <span>数据备份</span>
             </el-menu-item>
+            <el-menu-item index="/system/field-defs">
+              <span>字段管理</span>
+            </el-menu-item>
           </el-sub-menu>
         </div>
       </el-menu>
@@ -120,6 +132,7 @@
     <el-container class="main-container">
       <el-header class="header">
         <div class="header-left">
+          <el-button class="menu-toggle" circle :icon="Menu" @click="sidebarShow = !sidebarShow" />
           <el-breadcrumb separator="/">
             <el-breadcrumb-item :to="{ path: '/' }">首页</el-breadcrumb-item>
             <el-breadcrumb-item v-if="currentRouteName">{{ currentRouteName }}</el-breadcrumb-item>
@@ -176,14 +189,16 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import { Menu } from '@element-plus/icons-vue'
 import { useUserStore } from '@/stores/user'
 
 const router = useRouter()
 const route = useRoute()
 const userStore = useUserStore()
+const sidebarShow = ref(false)
 
 const currentRouteName = computed(() => {
   return route.meta?.title || ''
@@ -240,13 +255,13 @@ const handleCommand = (command) => {
 .logo-icon {
   width: 48px;
   height: 48px;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  background: linear-gradient(135deg, #1f7a58 0%, #186048 100%);
   border-radius: 12px;
   display: flex;
   align-items: center;
   justify-content: center;
   color: #fff;
-  box-shadow: 0 4px 12px rgba(102, 126, 234, 0.3);
+  box-shadow: 0 4px 12px rgba(31, 122, 88, 0.3);
 }
 
 .logo-text h1 {
@@ -301,8 +316,8 @@ const handleCommand = (command) => {
 }
 
 .el-menu-item.is-active {
-  background: linear-gradient(90deg, rgba(102, 126, 234, 0.15) 0%, transparent 100%) !important;
-  color: #667eea !important;
+  background: linear-gradient(90deg, rgba(31, 122, 88, 0.22) 0%, transparent 100%) !important;
+  color: #7fd1b0 !important;
 }
 
 .el-sub-menu {
@@ -502,6 +517,10 @@ const handleCommand = (command) => {
   }
 }
 
+.menu-toggle {
+  display: none;
+}
+
 @media (max-width: 768px) {
   .sidebar {
     position: fixed;
@@ -509,10 +528,23 @@ const handleCommand = (command) => {
     top: 0;
     bottom: 0;
     transition: left 0.3s ease;
+    z-index: 2001;
   }
   
   .sidebar.show {
     left: 0;
+  }
+
+  .sidebar-mask {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.35);
+    z-index: 2000;
+  }
+
+  .menu-toggle {
+    display: inline-flex;
+    margin-right: 8px;
   }
   
   .header {

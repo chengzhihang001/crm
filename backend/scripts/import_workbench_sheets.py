@@ -25,8 +25,9 @@ from decimal import Decimal, InvalidOperation
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from app.core.case_fields import (CASE_FIELD_ALIASES, CASE_FIELD_SEED,  # noqa: E402
-                                  INT_FIELDS, NUMERIC_FIELDS, normalize_col)
+from app.core.case_fields import (CASE_FIELD_ALIASES, CASE_FIELD_OPTIONS,  # noqa: E402
+                                  CASE_FIELD_SEED, INT_FIELDS, NUMERIC_FIELDS,
+                                  normalize_col)
 from app.core.database import SessionLocal  # noqa: E402
 from app.models.case import Case, CaseNote, FieldDef  # noqa: E402
 
@@ -86,6 +87,7 @@ def seed_field_defs(db):
         if code in existing:
             continue
         db.add(FieldDef(entity='case', code=code, label=label, field_type=ftype,
+                        options=CASE_FIELD_OPTIONS.get(code), default_value=None,
                         is_system=1, is_computed=computed, sort_order=order,
                         help_text=help_text or None, status=1))
         added += 1

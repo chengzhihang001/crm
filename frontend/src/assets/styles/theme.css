@@ -4,39 +4,39 @@
  */
 
 :root {
-  /* 主题色 - 渐变蓝色系 */
-  --primary-gradient: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  --primary-gradient-light: linear-gradient(135deg, #a8edea 0%, #fed6e3 100%);
-  --primary-gradient-dark: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  /* 主题色 - 与工作台一致的绿色系 */
+  --primary-gradient: linear-gradient(135deg, #1f7a58 0%, #186048 100%);
+  --primary-gradient-light: linear-gradient(135deg, #eaf4ef 0%, #d6ebdf 100%);
+  --primary-gradient-dark: linear-gradient(135deg, #1f7a58 0%, #186048 100%);
   
   /* 主题色值 */
-  --primary-color: #667eea;
-  --primary-color-dark: #764ba2;
-  --primary-color-light: #a8edea;
+  --primary-color: #1f7a58;
+  --primary-color-dark: #186048;
+  --primary-color-light: #eaf4ef;
   
   /* 辅助色 */
-  --success-color: #10b981;
-  --warning-color: #f59e0b;
-  --danger-color: #ef4444;
+  --success-color: #15803d;
+  --warning-color: #b45309;
+  --danger-color: #d6362b;
   --info-color: #3b82f6;
   
   /* 渐变色系 */
-  --gradient-blue: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  --gradient-blue: linear-gradient(135deg, #1f7a58 0%, #186048 100%);
   --gradient-green: linear-gradient(135deg, #10b981 0%, #059669 100%);
   --gradient-orange: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
   --gradient-red: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
   --gradient-cyan: linear-gradient(135deg, #06b6d4 0%, #0891b2 100%);
   --gradient-purple: linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%);
   
-  /* 中性色 */
-  --bg-color: #f8fafc;
-  --bg-color-dark: #f1f5f9;
+  /* 中性色（浅暖灰绿底，与工作台一致） */
+  --bg-color: #f1f3ef;
+  --bg-color-dark: #e9ece6;
   --card-bg: #ffffff;
-  --text-primary: #1e293b;
-  --text-secondary: #64748b;
-  --text-muted: #94a3b8;
-  --border-color: #e2e8f0;
-  --border-color-light: #f1f5f9;
+  --text-primary: #1d2129;
+  --text-secondary: #6b7368;
+  --text-muted: #98a094;
+  --border-color: #e4e8e0;
+  --border-color-light: #eef1ec;
   
   /* 阴影 */
   --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
@@ -65,17 +65,31 @@
   --transition-slow: 0.5s ease;
   
   /* 侧边栏样式 */
-  --sidebar-bg: linear-gradient(180deg, #1a1a2e 0%, #16213e 100%);
+  --sidebar-bg: linear-gradient(180deg, #16382d 0%, #102a22 100%);
   --sidebar-width: 220px;
   --sidebar-text: #bfcbd9;
-  --sidebar-active-bg: linear-gradient(90deg, rgba(102, 126, 234, 0.2) 0%, transparent 100%);
-  --sidebar-active-text: #667eea;
+  --sidebar-active-bg: linear-gradient(90deg, rgba(31, 122, 88, 0.28) 0%, transparent 100%);
+  --sidebar-active-text: #7fd1b0;
   --sidebar-hover-bg: rgba(255, 255, 255, 0.05);
   
   /* 头部样式 */
   --header-bg: #ffffff;
   --header-height: 60px;
   --header-shadow: 0 1px 4px rgba(0, 21, 41, 0.08);
+
+  /* Element Plus 主色跟随绿色主题 */
+  --el-color-primary: #1f7a58;
+  --el-color-primary-light-3: #4f9a7e;
+  --el-color-primary-light-5: #7fb9a2;
+  --el-color-primary-light-7: #b5d6c8;
+  --el-color-primary-light-8: #cfe4da;
+  --el-color-primary-light-9: #eaf4ef;
+  --el-color-primary-dark-2: #186048;
+  --el-color-success: #15803d;
+  --el-color-danger: #d6362b;
+  --el-color-warning: #b45309;
+  --el-text-color-primary: #1d2129;
+  --el-border-radius-base: 8px;
 }
 
 /* 全局样式重置与优化 */

@@ -20,6 +20,12 @@ const routes = [
         meta: { title: '首页', icon: 'HomeFilled' }
       },
       {
+        path: 'cases',
+        name: 'CaseList',
+        component: () => import('@/views/cases/CaseList.vue'),
+        meta: { title: '案件进度', icon: 'List' }
+      },
+      {
         path: 'customers',
         name: 'CustomerList',
         component: () => import('@/views/customers/CustomerList.vue'),
@@ -90,6 +96,12 @@ const routes = [
         name: 'BackupList',
         component: () => import('@/views/system/BackupList.vue'),
         meta: { title: '数据备份', icon: 'Download' }
+      },
+      {
+        path: 'system/field-defs',
+        name: 'FieldDefs',
+        component: () => import('@/views/system/FieldDefs.vue'),
+        meta: { title: '字段管理', icon: 'Grid' }
       }
     ]
   },
