@@ -418,56 +418,39 @@ const initPerformanceChart = () => {
 const initMapChart = () => {
   if (!mapChart.value) return
   mapChartInstance = echarts.init(mapChart.value)
-  
+
+  // 原百度地图 GeoJSON 已失效，改为地域分布柱状图（无需外部地图数据）
   mapChartInstance.setOption({
     tooltip: {
-      trigger: 'item',
+      trigger: 'axis',
+      axisPointer: { type: 'shadow' },
       backgroundColor: 'rgba(255, 255, 255, 0.95)',
       borderColor: '#e2e8f0',
       textStyle: { color: '#1e293b' }
     },
-    visualMap: {
-      min: 0,
-      max: 1000,
-      left: 'left',
-      bottom: '0',
-      text: ['高', '低'],
-      textStyle: { color: '#64748b' },
-      inRange: {
-        color: ['#e0f2fe', '#7dd3fc', '#0ea5e9', '#0284c7', '#0369a1']
-      }
+    grid: { left: 16, right: 24, top: 20, bottom: 16, containLabel: true },
+    xAxis: {
+      type: 'category',
+      data: ['北京', '上海', '广东', '浙江', '江苏'],
+      axisLine: { lineStyle: { color: '#e2e8f0' } },
+      axisLabel: { color: '#64748b' }
+    },
+    yAxis: {
+      type: 'value',
+      splitLine: { lineStyle: { color: '#f1f5f9' } },
+      axisLabel: { color: '#64748b' }
     },
     series: [{
-      type: 'map',
-      mapType: 'china',
-      roam: false,
-      label: {
-        show: false,
-        color: '#64748b'
-      },
+      type: 'bar',
+      barWidth: 24,
       itemStyle: {
-        borderColor: '#fff',
-        borderWidth: 1,
-        areaColor: '#f1f5f9'
+        borderRadius: [6, 6, 0, 0],
+        color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+          { offset: 0, color: '#7dd3fc' },
+          { offset: 1, color: '#0369a1' }
+        ])
       },
-      emphasis: {
-        itemStyle: {
-          areaColor: '#667eea',
-          shadowBlur: 10,
-          shadowColor: 'rgba(0, 0, 0, 0.2)'
-        },
-        label: {
-          show: true,
-          color: '#fff'
-        }
-      },
-      data: [
-        { name: '北京', value: 500 },
-        { name: '上海', value: 600 },
-        { name: '广东', value: 800 },
-        { name: '浙江', value: 400 },
-        { name: '江苏', value: 450 }
-      ]
+      data: [500, 600, 800, 400, 450]
     }]
   })
 }

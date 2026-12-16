@@ -26,6 +26,12 @@ const routes = [
         meta: { title: '案件进度', icon: 'List' }
       },
       {
+        path: 'cases/:id',
+        name: 'CaseDetail',
+        component: () => import('@/views/cases/CaseDetail.vue'),
+        meta: { title: '案件详情', hidden: true }
+      },
+      {
         path: 'customers',
         name: 'CustomerList',
         component: () => import('@/views/customers/CustomerList.vue'),
@@ -44,10 +50,28 @@ const routes = [
         meta: { title: '客户公海池', icon: 'UserFilled' }
       },
       {
+        path: 'pool-transfers',
+        name: 'TransferList',
+        component: () => import('@/views/customers/TransferList.vue'),
+        meta: { title: '可划转名单', icon: 'Switch' }
+      },
+      {
+        path: 'basedata',
+        name: 'BaseData',
+        component: () => import('@/views/basedata/BaseData.vue'),
+        meta: { title: '基础数据', icon: 'Collection' }
+      },
+      {
         path: 'services',
         name: 'ServiceList',
         component: () => import('@/views/services/ServiceList.vue'),
         meta: { title: '服务管理', icon: 'Service' }
+      },
+      {
+        path: 'services/:id',
+        name: 'ServiceDetail',
+        component: () => import('@/views/services/ServiceDetail.vue'),
+        meta: { title: '服务单详情', hidden: true }
       },
       {
         path: 'opportunities',
@@ -58,8 +82,38 @@ const routes = [
       {
         path: 'payments',
         name: 'PaymentList',
-        component: () => import('@/views/payments/PaymentList.vue'),
+        component: () => import('@/views/payments/PaymentCenter.vue'),
         meta: { title: '收款管理', icon: 'Money' }
+      },
+      {
+        path: 'finance',
+        name: 'FinanceCenter',
+        component: () => import('@/views/finance/FinanceCenter.vue'),
+        meta: { title: '财务管理', icon: 'Wallet' }
+      },
+      {
+        path: 'approvals',
+        name: 'ApprovalCenter',
+        component: () => import('@/views/approvals/ApprovalCenter.vue'),
+        meta: { title: '审批中心', icon: 'Stamp' }
+      },
+      {
+        path: 'referrals',
+        name: 'ReferralCenter',
+        component: () => import('@/views/referrals/ReferralCenter.vue'),
+        meta: { title: '介绍人与提成', icon: 'Share' }
+      },
+      {
+        path: 'imports',
+        name: 'ImportCenter',
+        component: () => import('@/views/imports/ImportCenter.vue'),
+        meta: { title: '导入中心', icon: 'Upload' }
+      },
+      {
+        path: 'notifications',
+        name: 'NotificationCenter',
+        component: () => import('@/views/notifications/NotificationCenter.vue'),
+        meta: { title: '通知与待办', icon: 'Bell' }
       },
       {
         path: 'reports',
@@ -104,6 +158,12 @@ const routes = [
         meta: { title: '字段管理', icon: 'Grid' }
       }
     ]
+  },
+  {
+    path: '/referral-portal',
+    name: 'ReferralPortal',
+    component: () => import('@/views/referrals/ReferralPortal.vue'),
+    meta: { title: '介绍人门户' }
   },
   {
     path: '/:pathMatch(.*)*',

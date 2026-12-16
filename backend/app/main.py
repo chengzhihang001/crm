@@ -3,7 +3,9 @@ CRM系统主应用入口
 """
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from app.api.v1 import api_router
 from app.core.config import settings
@@ -58,6 +60,11 @@ async def health_check():
 
 # 注册API路由
 app.include_router(api_router, prefix=settings.API_V1_STR)
+
+# 附件静态访问（统一附件上传后可直接下载/预览）
+UPLOAD_DIR = Path(__file__).resolve().parents[1] / '_runtime' / 'uploads'
+UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+app.mount("/uploads", StaticFiles(directory=str(UPLOAD_DIR)), name="uploads")
 
 
 if __name__ == "__main__":

@@ -141,6 +141,7 @@ async def get_current_user_info(
             detail="用户不存在"
         )
     
+    role_list = [r for r in (user.roles or []) if r.status == 1 and not r.is_deleted]
     return {
         "code": 200,
         "message": "查询成功",
@@ -154,7 +155,12 @@ async def get_current_user_info(
             "department": user.department,
             "position": user.position,
             "is_superuser": user.is_superuser,
-            "roles": []
+            "user_type": user.user_type,
+            "partner_id": user.partner_id,
+            "dept_id": user.dept_id,
+            "wecom_userid": user.wecom_userid,
+            "roles": [{"id": r.id, "name": r.name, "code": r.code, "data_scope": r.data_scope}
+                      for r in role_list],
         }
     }
 

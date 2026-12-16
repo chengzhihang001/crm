@@ -210,6 +210,7 @@
 
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getCustomerList, createCustomer, updateCustomer, deleteCustomer, transferCustomer, returnToPool } from '@/api/customer'
 import { getUserList } from '@/api/user'
@@ -330,8 +331,7 @@ const handleEdit = (row) => {
 
 // 查看详情
 const handleView = (row) => {
-  // TODO: 跳转到详情页
-  ElMessage.info('详情功能开发中')
+  router.push(`/customers/${row.id}`)
 }
 
 // 提交

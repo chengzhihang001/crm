@@ -181,9 +181,12 @@
 
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getServiceList, createService, updateService, deleteService, getServiceProgress } from '@/api/service'
 import { getCustomerList } from '@/api/customer'
+
+const router = useRouter()
 
 // 搜索表单
 const searchForm = reactive({
@@ -291,14 +294,8 @@ const handleEdit = (row) => {
 }
 
 // 查看进度
-const handleProgress = async (row) => {
-  try {
-    const res = await getServiceProgress(row.id)
-    progressData.value = res.data
-    progressVisible.value = true
-  } catch (error) {
-    console.error(error)
-  }
+const handleProgress = (row) => {
+  router.push(`/services/${row.id}`)
 }
 
 // 提交

@@ -11,6 +11,9 @@ from app.core.database import get_db
 from app.core.security import oauth2_scheme, decode_token
 from app.models.customer import Customer, CustomerTag, customer_tag_relations
 from app.models.user import User
+from app.models.customer_ext import CustomerAlias
+from app.api.common import next_no, apply_data_scope
+from app.utils.textnorm import norm_text, norm_phone
 from app.schemas import (
     CustomerCreate, CustomerUpdate, CustomerResponse, CustomerListResponse,
     CustomerTagCreate, CustomerTagResponse, FollowRecordCreate, FollowRecordResponse,
@@ -47,16 +50,24 @@ async def get_customers(
 ):
     """获取客户列表"""
     query = db.query(Customer).filter(Customer.is_deleted == 0)
+    me = db.query(User).filter(User.id == current_user_id).first()
+    if me:
+        query = apply_data_scope(query, Customer, me)
     
     # 应用筛选条件
     if keyword:
-        query = query.filter(
-            or_(
-                Customer.name.contains(keyword),
-                Customer.contact_name.contains(keyword),
-                Customer.contact_phone.contains(keyword)
-            )
-        )
+        nk = norm_text(keyword)
+        alias_ids = [r[0] for r in db.query(CustomerAlias.customer_id).filter(
+            CustomerAlias.is_deleted == 0, CustomerAlias.norm_alias.contains(nk)).all()]
+        conds = [
+            Customer.name.contains(keyword),
+            Customer.contact_name.contains(keyword),
+            Customer.contact_phone.contains(keyword),
+            Customer.norm_name.contains(nk),
+        ]
+        if alias_ids:
+            conds.append(Customer.id.in_(alias_ids))
+        query = query.filter(or_(*conds))
     if type:
         query = query.filter(Customer.type == type)
     if level:
@@ -133,15 +144,32 @@ async def create_customer(
     db: Session = Depends(get_db),
     current_user_id: int = Depends(get_current_user_id)
 ):
-    """创建客户"""
-    # 生成客户编号
-    count = db.query(func.count(Customer.id)).scalar()
-    customer_no = f"C{datetime.now().strftime('%Y%m%d')}{count + 1:04d}"
-    
-    # 创建客户
+    """创建客户（强制查重：同名/别名/同手机号拦截并提示合并，不重复建档）"""
+    name = (data.name or '').strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="客户名称不能为空")
+    norm = norm_text(name)
+    phone_norm = norm_phone(data.contact_phone) if data.contact_phone else ''
+    dup = db.query(Customer).filter(Customer.is_deleted == 0, Customer.norm_name == norm).first()
+    if not dup:
+        alias = db.query(CustomerAlias).filter(CustomerAlias.is_deleted == 0,
+                                               CustomerAlias.norm_alias == norm).first()
+        if alias:
+            dup = db.query(Customer).filter(Customer.id == alias.customer_id, Customer.is_deleted == 0).first()
+    if not dup and phone_norm:
+        dup = db.query(Customer).filter(Customer.is_deleted == 0, Customer.parsed_phone == phone_norm).first()
+    if dup:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"客户已存在：{dup.name}（{dup.customer_no}，ID {dup.id}），请打开原档案或添加别名"
+        )
+    customer_no = next_no(db, 'customer')
+    me = db.query(User).filter(User.id == current_user_id).first()
     customer = Customer(
         customer_no=customer_no,
-        name=data.name,
+        name=name,
+        norm_name=norm,
+        parsed_phone=phone_norm or None,
         contact_name=data.contact_name,
         contact_phone=data.contact_phone,
         contact_email=data.contact_email,
@@ -154,6 +182,7 @@ async def create_customer(
         scale=data.scale,
         remark=data.remark,
         owner_id=current_user_id,
+        department_id=(getattr(data, 'department_id', None) or (me.dept_id if me else None)),
         created_by=current_user_id,
         updated_by=current_user_id
     )

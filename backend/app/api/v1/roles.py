@@ -210,10 +210,13 @@ async def get_role_permissions(
             detail="角色不存在"
         )
     
-    # 解析权限字符串
+    # 解析权限（JSON 列可能是列表或逗号分隔字符串）
     permissions = []
     if role.permissions:
-        permissions = role.permissions.split(',')
+        if isinstance(role.permissions, str):
+            permissions = [x.strip() for x in role.permissions.split(',') if x.strip()]
+        elif isinstance(role.permissions, list):
+            permissions = role.permissions
     
     return {
         "code": 200,
@@ -242,7 +245,11 @@ async def update_role_permissions(
         )
     
     permissions = data.get('permissions', [])
-    role.permissions = ','.join(permissions)
+    if isinstance(permissions, str):
+        permissions = [x.strip() for x in permissions.split(',') if x.strip()]
+    role.permissions = list(permissions)
+    if 'data_scope' in data and data['data_scope'] in ('self', 'dept', 'all'):
+        role.data_scope = data['data_scope']
     role.updated_at = datetime.now()
     db.commit()
     

@@ -123,6 +123,10 @@ async def get_payments(
             "reconciled_at": payment.reconciled_at,
             "reconciled_by": reconciled_by,
             "remark": payment.remark,
+            "payment_kind": payment.payment_kind,
+            "original_payment_id": payment.original_payment_id,
+            "service_id": payment.service_id,
+            "legal_entity_id": payment.legal_entity_id,
             "customer": customer_info,
             "contract": contract_info,
             "created_at": payment.created_at

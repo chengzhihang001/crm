@@ -177,7 +177,11 @@ const handleLogin = async () => {
     await userStore.fetchUserInfo()
     
     ElMessage.success('登录成功')
-    await router.replace('/')
+    if (userStore.userInfo?.user_type === 'referrer') {
+      await router.replace('/referral-portal')
+    } else {
+      await router.replace('/')
+    }
   } catch (error) {
     console.error('登录错误:', error)
     ElMessage.error(error.message || '登录失败')

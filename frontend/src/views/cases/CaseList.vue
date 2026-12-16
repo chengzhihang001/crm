@@ -112,6 +112,8 @@
           <el-tag size="small" effect="plain">{{ detail.source_sheet }}</el-tag>
           <span>原表第 {{ detail.source_row }} 行</span>
           <span v-if="detail.updated_at">最近更新 {{ detail.updated_at }}</span>
+          <span style="flex: 1"></span>
+          <el-button size="small" type="primary" link @click="$router.push(`/cases/${detail.id}`)">当事人 / 完整详情页 →</el-button>
         </div>
 
         <el-form label-position="top" class="field-grid" @submit.prevent>

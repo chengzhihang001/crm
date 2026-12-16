@@ -24,7 +24,17 @@
         active-text-color="#7fd1b0"
         @select="sidebarShow = false"
       >
-        <div class="menu-section">
+        <div class="menu-section" v-if="isReferrer">
+          <div class="menu-section-title">介绍人</div>
+          <el-menu-item index="/referral-portal">
+            <div class="menu-item-content">
+              <el-icon class="menu-icon"><Share /></el-icon>
+              <span>介绍人门户</span>
+            </div>
+          </el-menu-item>
+        </div>
+
+        <div class="menu-section" v-if="!isReferrer">
           <div class="menu-section-title">主菜单</div>
           <el-menu-item index="/dashboard">
             <div class="menu-item-content">
@@ -50,6 +60,12 @@
               <span>客户公海池</span>
             </div>
           </el-menu-item>
+          <el-menu-item index="/pool-transfers">
+            <div class="menu-item-content">
+              <el-icon class="menu-icon"><Switch /></el-icon>
+              <span>可划转名单</span>
+            </div>
+          </el-menu-item>
           <el-menu-item index="/services">
             <div class="menu-item-content">
               <el-icon class="menu-icon"><Service /></el-icon>
@@ -68,9 +84,43 @@
               <span>收款管理</span>
             </div>
           </el-menu-item>
+          <el-menu-item index="/finance">
+            <div class="menu-item-content">
+              <el-icon class="menu-icon"><Wallet /></el-icon>
+              <span>财务管理</span>
+            </div>
+          </el-menu-item>
         </div>
-        
-        <div class="menu-section">
+
+        <div class="menu-section" v-if="!isReferrer">
+          <div class="menu-section-title">协作与流程</div>
+          <el-menu-item index="/approvals">
+            <div class="menu-item-content">
+              <el-icon class="menu-icon"><Stamp /></el-icon>
+              <span>审批中心</span>
+            </div>
+          </el-menu-item>
+          <el-menu-item index="/referrals">
+            <div class="menu-item-content">
+              <el-icon class="menu-icon"><Share /></el-icon>
+              <span>介绍人与提成</span>
+            </div>
+          </el-menu-item>
+          <el-menu-item index="/imports">
+            <div class="menu-item-content">
+              <el-icon class="menu-icon"><Upload /></el-icon>
+              <span>导入中心</span>
+            </div>
+          </el-menu-item>
+          <el-menu-item index="/notifications">
+            <div class="menu-item-content">
+              <el-icon class="menu-icon"><Bell /></el-icon>
+              <span>通知与待办</span>
+            </div>
+          </el-menu-item>
+        </div>
+
+        <div class="menu-section" v-if="!isReferrer">
           <div class="menu-section-title">统计报表</div>
           <el-menu-item index="/reports">
             <div class="menu-item-content">
@@ -86,7 +136,7 @@
           </el-menu-item>
         </div>
         
-        <div class="menu-section">
+        <div class="menu-section" v-if="!isReferrer">
           <div class="menu-section-title">系统设置</div>
           <el-sub-menu index="/system">
             <template #title>
@@ -109,6 +159,9 @@
             </el-menu-item>
             <el-menu-item index="/system/field-defs">
               <span>字段管理</span>
+            </el-menu-item>
+            <el-menu-item index="/basedata">
+              <span>基础数据</span>
             </el-menu-item>
           </el-sub-menu>
         </div>
@@ -140,8 +193,8 @@
         </div>
         <div class="header-right">
           <div class="header-actions">
-            <el-badge :value="3" class="action-item">
-              <el-button circle class="action-button">
+            <el-badge :value="unreadCount" :hidden="!unreadCount" class="action-item">
+              <el-button circle class="action-button" @click="$router.push('/notifications')">
                 <el-icon><Bell /></el-icon>
               </el-button>
             </el-badge>
@@ -189,16 +242,28 @@
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, ref, onMounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Menu } from '@element-plus/icons-vue'
 import { useUserStore } from '@/stores/user'
+import { notifyApi } from '@/api/crud'
 
 const router = useRouter()
 const route = useRoute()
 const userStore = useUserStore()
 const sidebarShow = ref(false)
+const unreadCount = ref(0)
+const isReferrer = computed(() => userStore.userInfo?.user_type === 'referrer')
+
+onMounted(async () => {
+  if (!userStore.userInfo) {
+    try { await userStore.fetchUserInfo() } catch (e) { /* ignore */ }
+  }
+  if (!isReferrer.value) {
+    try { const r = await notifyApi.unreadCount(); unreadCount.value = r.count || 0 } catch (e) { /* ignore */ }
+  }
+})
 
 const currentRouteName = computed(() => {
   return route.meta?.title || ''

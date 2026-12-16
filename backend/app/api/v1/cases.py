@@ -44,6 +44,11 @@ def case_dict(c: Case) -> dict:
         "source_sheet": c.source_sheet,
         "source_row": c.source_row,
         "extra": c.extra or {},
+        "customer_id": c.customer_id,
+        "service_id": c.service_id,
+        "contract_id": c.contract_id,
+        "court_id": c.court_id,
+        "legal_entity_id": c.legal_entity_id,
         "created_at": c.created_at.strftime('%Y-%m-%d %H:%M:%S') if c.created_at else '',
         "updated_at": c.updated_at.strftime('%Y-%m-%d %H:%M:%S') if c.updated_at else '',
     })
@@ -54,6 +59,7 @@ def note_dict(n: CaseNote) -> dict:
     return {
         "id": n.id, "case_id": n.case_id, "note_date": n.note_date, "author": n.author,
         "client": n.client, "debtor": n.debtor, "case_no": n.case_no, "content": n.content,
+        "is_valid": n.is_valid, "invalid_reason": n.invalid_reason,
         "created_at": n.created_at.strftime('%Y-%m-%d %H:%M:%S') if n.created_at else '',
     }
 
