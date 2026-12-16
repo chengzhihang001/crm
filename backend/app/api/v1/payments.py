@@ -44,7 +44,7 @@ async def get_payments(
     start_date: Optional[date] = Query(None, description="开始日期"),
     end_date: Optional[date] = Query(None, description="结束日期"),
     page: int = Query(1, ge=1, description="页码"),
-    page_size: int = Query(20, ge=1, le=100, description="每页数量"),
+    page_size: int = Query(20, ge=1, le=1000, description="每页数量"),
     db: Session = Depends(get_db),
     current_user_id: int = Depends(get_current_user_id)
 ):
@@ -527,7 +527,7 @@ async def get_payment_reminders(
     status: Optional[str] = Query(None, description="状态"),
     type: Optional[str] = Query(None, description="类型"),
     page: int = Query(1, ge=1, description="页码"),
-    page_size: int = Query(20, ge=1, le=100, description="每页数量"),
+    page_size: int = Query(20, ge=1, le=1000, description="每页数量"),
     db: Session = Depends(get_db),
     current_user_id: int = Depends(get_current_user_id)
 ):

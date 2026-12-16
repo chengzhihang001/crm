@@ -41,7 +41,7 @@ async def get_sales_targets(
     target_year: Optional[int] = Query(None, description="目标年份"),
     target_type: Optional[str] = Query(None, description="目标类型"),
     page: int = Query(1, ge=1, description="页码"),
-    page_size: int = Query(20, ge=1, le=100, description="每页数量"),
+    page_size: int = Query(20, ge=1, le=1000, description="每页数量"),
     db: Session = Depends(get_db),
     current_user_id: int = Depends(get_current_user_id)
 ):
@@ -217,7 +217,7 @@ async def get_sales_performance(
     year: Optional[int] = Query(None, description="年份"),
     month: Optional[int] = Query(None, description="月份"),
     page: int = Query(1, ge=1, description="页码"),
-    page_size: int = Query(20, ge=1, le=100, description="每页数量"),
+    page_size: int = Query(20, ge=1, le=1000, description="每页数量"),
     db: Session = Depends(get_db),
     current_user_id: int = Depends(get_current_user_id)
 ):

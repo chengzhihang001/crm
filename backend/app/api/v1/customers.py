@@ -41,7 +41,7 @@ async def get_customers(
     owner_id: Optional[int] = Query(None, description="负责人ID"),
     is_in_pool: Optional[int] = Query(None, description="是否在公海池"),
     page: int = Query(1, ge=1, description="页码"),
-    page_size: int = Query(20, ge=1, le=100, description="每页数量"),
+    page_size: int = Query(20, ge=1, le=1000, description="每页数量"),
     db: Session = Depends(get_db),
     current_user_id: int = Depends(get_current_user_id)
 ):

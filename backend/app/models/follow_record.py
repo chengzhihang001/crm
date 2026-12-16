@@ -22,6 +22,11 @@ class FollowRecord(Base):
     created_at = Column(DateTime, nullable=False, server_default=func.now(), comment='创建时间')
     updated_at = Column(DateTime, nullable=False, server_default=func.now(), onupdate=func.now(), comment='更新时间')
     is_deleted = Column(BigInteger, nullable=False, default=0, comment='是否删除')
+    # ---- 主表定稿新增：防“刷记录”，发布后只追加；主管可标无效跟进（不计入跟踪、不重置划转倒计时） ----
+    is_valid = Column(BigInteger, nullable=False, default=1, comment='是否有效跟进 1有效 0主管已标无效')
+    invalidated_by = Column(BigInteger, nullable=True, comment='标无效操作人ID')
+    invalidated_at = Column(DateTime, nullable=True, comment='标无效时间')
+    invalid_reason = Column(String(255), nullable=True, comment='标无效原因')
     
     # 关系
     customer = relationship('Customer', foreign_keys=[customer_id])

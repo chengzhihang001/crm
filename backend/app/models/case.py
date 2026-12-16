@@ -60,6 +60,13 @@ class Case(Base):
 
     # ---- 自定义字段与系统字段 ----
     extra = Column(JSON, nullable=True, comment='自定义字段值（按 field_defs.code 存取）')
+    # ---- 主表定稿新增：案件作为法律服务扩展表，挂服务单/客户/合同/法院/我方主体 ----
+    customer_id = Column(BigInteger, nullable=True, index=True, comment='客户ID（必挂客户主档）')
+    service_id = Column(BigInteger, nullable=True, index=True, comment='服务单ID（案件=法律模板服务单的扩展信息）')
+    contract_id = Column(BigInteger, nullable=True, comment='合同ID（可选）')
+    court_id = Column(BigInteger, nullable=True, comment='法院字典ID（courts.id）')
+    legal_entity_id = Column(BigInteger, nullable=True, comment='我方签约主体ID')
+    extra_json = Column(JSON, nullable=True, comment='扩展字段值（通用 field_defs 用）')
 
     created_at = Column(DateTime, nullable=False, server_default=func.now(), comment='创建时间')
     updated_at = Column(DateTime, nullable=False, server_default=func.now(), onupdate=func.now(), comment='更新时间')
@@ -92,6 +99,11 @@ class CaseNote(Base):
     updated_at = Column(DateTime, nullable=False, server_default=func.now(), onupdate=func.now(), comment='更新时间')
     created_by = Column(BigInteger, nullable=True, comment='创建人ID')
     is_deleted = Column(Integer, nullable=False, default=0, comment='是否删除')
+    # ---- 主表定稿新增：案件跟进也算客户跟踪；发布后只追加，可标无效 ----
+    is_valid = Column(Integer, nullable=False, default=1, comment='是否有效跟进 1有效 0已标无效')
+    invalidated_by = Column(BigInteger, nullable=True, comment='标无效操作人ID')
+    invalidated_at = Column(DateTime, nullable=True, comment='标无效时间')
+    invalid_reason = Column(String(255), nullable=True, comment='标无效原因')
 
     __table_args__ = (
         Index('ix_case_notes_sheet_row', 'source_sheet', 'source_row'),
@@ -103,7 +115,7 @@ class FieldDef(Base):
     __tablename__ = 'field_defs'
 
     id = Column(_PK, primary_key=True, autoincrement=True, comment='主键ID')
-    entity = Column(String(30), nullable=False, default='case', index=True, comment='所属实体（case=案件）')
+    entity = Column(String(30), nullable=False, default='case', index=True, comment='所属实体：customer/contact/contract/service/case/payment 等（通用化）')
     code = Column(String(50), nullable=False, comment='字段编码（不可改，唯一）')
     label = Column(String(50), nullable=False, comment='显示名')
     field_type = Column(String(20), nullable=False, default='text',
@@ -117,6 +129,7 @@ class FieldDef(Base):
     visible_roles = Column(String(200), nullable=True, comment='可见角色（逗号分隔，空=全部）')
     editable_roles = Column(String(200), nullable=True, comment='可编辑角色（逗号分隔，空=全部）')
     help_text = Column(String(200), nullable=True, comment='字段说明/填写归属提示')
+    dict_type = Column(String(50), nullable=True, comment='字典分类（field_type=select 时可选，来源 dict_items.dict_type；为空则用 options）')
     status = Column(Integer, nullable=False, default=1, comment='状态：1启用 0停用（软删除，保留数据）')
     created_at = Column(DateTime, nullable=False, server_default=func.now())
     updated_at = Column(DateTime, nullable=False, server_default=func.now(), onupdate=func.now())

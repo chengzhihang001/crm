@@ -1,7 +1,7 @@
 """
 收款管理模型
 """
-from sqlalchemy import Column, BigInteger, String, DateTime, Text, ForeignKey, Numeric, Integer
+from sqlalchemy import Column, BigInteger, String, DateTime, Text, ForeignKey, Numeric, Integer, JSON
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from app.core.database import Base
@@ -13,7 +13,7 @@ class Payment(Base):
     
     id = Column(BigInteger, primary_key=True, autoincrement=True, comment='主键ID')
     payment_no = Column(String(20), nullable=False, unique=True, comment='收款单号')
-    contract_id = Column(BigInteger, ForeignKey('contracts.id'), nullable=False, comment='合同ID')
+    contract_id = Column(BigInteger, ForeignKey('contracts.id'), nullable=True, comment='合同ID（可选：收款必挂客户，合同/服务单/案件通过核销明细关联）')
     customer_id = Column(BigInteger, ForeignKey('customers.id'), nullable=False, comment='客户ID')
     service_id = Column(BigInteger, ForeignKey('services.id'), nullable=True, comment='服务ID')
     payment_date = Column(DateTime, nullable=False, comment='收款日期')
@@ -32,6 +32,11 @@ class Payment(Base):
     reconciled_by = Column(BigInteger, ForeignKey('users.id'), nullable=True, comment='核对人ID')
     reconciliation_remark = Column(Text, nullable=True, comment='核对备注')
     remark = Column(Text, nullable=True, comment='备注')
+    # ---- 主表定稿新增：收/退款种类、我方主体、原收款单（退款/冲销必挂且金额为负，原单不可物理删除） ----
+    payment_kind = Column(String(20), nullable=False, default='receipt', comment='种类：receipt 收款 / refund 退款或冲销（金额为负，必挂原收款单）')
+    legal_entity_id = Column(BigInteger, ForeignKey('legal_entities.id'), nullable=True, comment='我方收款主体ID')
+    original_payment_id = Column(BigInteger, ForeignKey('payments.id'), nullable=True, comment='原收款单ID（退款/冲销时必填）')
+    extra_json = Column(JSON, nullable=True, comment='自定义字段值')
     created_by = Column(BigInteger, ForeignKey('users.id'), nullable=True, comment='创建人ID')
     created_at = Column(DateTime, nullable=False, server_default=func.now(), comment='创建时间')
     updated_at = Column(DateTime, nullable=False, server_default=func.now(), onupdate=func.now(), comment='更新时间')
@@ -50,7 +55,9 @@ class PaymentPlan(Base):
     __tablename__ = 'payment_plans'
     
     id = Column(BigInteger, primary_key=True, autoincrement=True, comment='主键ID')
-    contract_id = Column(BigInteger, ForeignKey('contracts.id'), nullable=False, comment='合同ID')
+    contract_id = Column(BigInteger, ForeignKey('contracts.id'), nullable=True, comment='合同ID（挂合同或挂服务单）')
+    service_id = Column(BigInteger, ForeignKey('services.id'), nullable=True, comment='服务单ID（可选，挂服务单时使用）')
+    period_no = Column(Integer, nullable=True, comment='期次号')
     stage_name = Column(String(100), nullable=False, comment='阶段名称')
     stage_order = Column(Integer, nullable=False, default=0, comment='阶段顺序')
     payment_type = Column(String(20), nullable=False, comment='收款类型')
@@ -61,6 +68,7 @@ class PaymentPlan(Base):
     share_base_amount = Column(Numeric(15, 2), nullable=True, comment='分成基数')
     actual_payment_id = Column(BigInteger, ForeignKey('payments.id'), nullable=True, comment='实际收款记录ID')
     actual_amount = Column(Numeric(15, 2), nullable=True, comment='实际收款金额')
+    paid_amount = Column(Numeric(15, 2), nullable=False, default=0.00, comment='已核销金额（由核销明细自动汇总）')
     actual_date = Column(DateTime, nullable=True, comment='实际收款日期')
     status = Column(String(20), nullable=False, default='pending', comment='状态：pending-待收款, received-已收款, overdue-已逾期')
     remark = Column(Text, nullable=True, comment='备注')

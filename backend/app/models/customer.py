@@ -1,7 +1,7 @@
 """
 客户模型
 """
-from sqlalchemy import Column, BigInteger, String, DateTime, Text, ForeignKey, Table
+from sqlalchemy import Column, BigInteger, String, DateTime, Text, JSON, ForeignKey, Table
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from app.core.database import Base
@@ -39,6 +39,14 @@ class Customer(Base):
     last_follow_at = Column(DateTime, nullable=True, comment='最后跟进时间')
     next_follow_at = Column(DateTime, nullable=True, comment='下次跟进时间')
     remark = Column(Text, nullable=True, comment='备注')
+    # ---- 主表定稿新增（客户管理） ----
+    norm_name = Column(String(200), nullable=True, index=True, comment='归一化名称（去空格/全半角/大小写，查重用）')
+    department_id = Column(BigInteger, ForeignKey('departments.id'), nullable=True, comment='归属部门ID（数据范围“本部门”）')
+    channel_id = Column(BigInteger, ForeignKey('channels.id'), nullable=True, comment='首次来源渠道ID')
+    pool_reason = Column(String(30), nullable=True, comment='进公海原因：no_follow 未跟进 / manual 手动 / limit 超上限')
+    parsed_phone = Column(String(30), nullable=True, index=True, comment='主联系人手机号归一化（查重用）')
+    first_deal_at = Column(DateTime, nullable=True, comment='首次成交时间')
+    extra_json = Column(JSON, nullable=True, comment='自定义字段值（按 field_defs.code 存取）')
     created_at = Column(DateTime, nullable=False, server_default=func.now(), comment='创建时间')
     updated_at = Column(DateTime, nullable=False, server_default=func.now(), onupdate=func.now(), comment='更新时间')
     created_by = Column(BigInteger, nullable=True, comment='创建人ID')
