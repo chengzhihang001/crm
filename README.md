@@ -25,6 +25,13 @@ CRM/
 └── docker-compose.yml      # Docker配置
 ```
 
+## 部署上线
+
+- **Windows 本机/内网体验**：双击根目录 `启动CRM.bat`（自动拉起 MySQL 3307 + 后端 8008 + 前端 3030），打开 http://127.0.0.1:3030 ，账号 `admin / admin123`。
+- **Linux 服务器正式部署**：`sudo DB_PASS='强密码' DOMAIN='crm.你的域名' bash deploy/deploy_linux.sh`（Nginx + systemd + MySQL8，同域反代 `/api/`、`/uploads/`）。
+- 完整步骤（含已有数据迁移、升级、备份、安全清单、排障）：见 [`docs/部署上线指南.md`](docs/部署上线指南.md)。
+- 仓库根 `docker-compose.yml`、`deploy/docker/*` 是早期模板，未维护，请勿直接使用。
+
 ## 快速开始
 
 ### 后端启动

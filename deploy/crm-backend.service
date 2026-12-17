@@ -1,0 +1,23 @@
+# 众普企服 CRM 后端 systemd 服务
+# 安装：sudo cp deploy/crm-backend.service /etc/systemd/system/crm-backend.service
+#       sudo systemctl daemon-reload && sudo systemctl enable --now crm-backend
+[Unit]
+Description=CRM Backend (FastAPI / uvicorn)
+After=network.target mysql.service
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+# WorkingDirectory 必须是 backend，后端从当前目录读取 .env
+WorkingDirectory=/opt/crm/backend
+Environment="PYTHONPATH=/opt/crm/backend"
+EnvironmentFile=-/opt/crm/backend/.env
+# 数据访问、附件上传都在 backend/_runtime 下，需确保 www-data 可写
+ExecStart=/opt/crm/backend/.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8008
+Restart=always
+RestartSec=3
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target
