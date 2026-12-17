@@ -9,7 +9,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.api.common import ok, num, d, parse_dt, parse_date, get_me, get_uid, next_no, log_op, scope_user_ids
+from app.api.common import ok, num, d, parse_dt, parse_date, get_me, get_uid, next_no, log_op, scope_user_ids, ensure_in_scope
 from app.services.approval_flow import create_approval
 from app.models.finance_ext import Payout, Expense, PaymentAllocation
 from app.models.basedata import LegalEntity, Partner
@@ -132,6 +132,7 @@ async def update_payout(payout_id: int, data: dict = Body(...), db: Session = De
     p = db.query(Payout).filter(Payout.id == payout_id, Payout.is_deleted == 0).first()
     if not p:
         raise HTTPException(404, "付款单不存在")
+    ensure_in_scope(db, me, 'payout', p, '付款单')
     if p.status in ('paid', 'cancelled'):
         raise HTTPException(400, "已付款/已作废单据不可修改")
     for k in ('legal_entity_id', 'partner_id', 'contract_id', 'service_id', 'case_id', 'payment_method',
@@ -151,6 +152,7 @@ async def delete_payout(payout_id: int, db: Session = Depends(get_db), me: User 
     p = db.query(Payout).filter(Payout.id == payout_id, Payout.is_deleted == 0).first()
     if not p:
         raise HTTPException(404, "付款单不存在")
+    ensure_in_scope(db, me, 'payout', p, '付款单')
     if p.status == 'paid':
         raise HTTPException(400, "已付款单据不可删除")
     p.is_deleted = 1
@@ -164,6 +166,7 @@ async def mark_payout_paid(payout_id: int, data: dict = Body(default={}), db: Se
     p = db.query(Payout).filter(Payout.id == payout_id, Payout.is_deleted == 0).first()
     if not p:
         raise HTTPException(404, "付款单不存在")
+    ensure_in_scope(db, me, 'payout', p, '付款单')
     if p.status == 'cancelled':
         raise HTTPException(400, "付款单已作废")
     if p.status == 'pending':
@@ -248,6 +251,7 @@ async def update_expense(expense_id: int, data: dict = Body(...), db: Session = 
     e = db.query(Expense).filter(Expense.id == expense_id, Expense.is_deleted == 0).first()
     if not e:
         raise HTTPException(404, "费用不存在")
+    ensure_in_scope(db, me, 'expense', e, '费用单')
     if e.status in ('settled', 'cancelled'):
         raise HTTPException(400, "已结算/已作废费用不可修改")
     for k in ('expense_type', 'title', 'legal_entity_id', 'customer_id', 'service_id', 'case_id',
@@ -267,6 +271,7 @@ async def delete_expense(expense_id: int, db: Session = Depends(get_db), me: Use
     e = db.query(Expense).filter(Expense.id == expense_id, Expense.is_deleted == 0).first()
     if not e:
         raise HTTPException(404, "费用不存在")
+    ensure_in_scope(db, me, 'expense', e, '费用单')
     if e.status == 'settled':
         raise HTTPException(400, "已结算费用不可删除")
     e.is_deleted = 1
@@ -279,6 +284,7 @@ async def settle_expense(expense_id: int, db: Session = Depends(get_db), me: Use
     e = db.query(Expense).filter(Expense.id == expense_id, Expense.is_deleted == 0).first()
     if not e:
         raise HTTPException(404, "费用不存在")
+    ensure_in_scope(db, me, 'expense', e, '费用单')
     if e.status == 'cancelled':
         raise HTTPException(400, "已作废费用不可结算")
     if e.status == 'pending':

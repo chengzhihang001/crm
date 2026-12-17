@@ -81,7 +81,7 @@
         <el-button type="primary" @click="handleAdd">
           <el-icon><Plus /></el-icon>新增收款
         </el-button>
-        <el-button @click="handleExport">
+        <el-button :loading="exporting" @click="handleExport">
           <el-icon><Download /></el-icon>导出
         </el-button>
       </div>
@@ -268,7 +268,8 @@
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { getPaymentList, createPayment, updatePayment, deletePayment, reconcilePayment } from '@/api/payment'
+import { getPaymentList, createPayment, updatePayment, deletePayment, reconcilePayment, exportPayments } from '@/api/payment'
+import { downloadExcel } from '@/utils/download'
 import { getCustomerList } from '@/api/customer'
 import { getContractList } from '@/api/opportunity'
 
@@ -496,9 +497,16 @@ const handleDelete = async (row) => {
   }
 }
 
-// 导出
-const handleExport = () => {
-  ElMessage.info('导出功能开发中')
+// 导出（沿用当前筛选与数据范围，后端生成 xlsx）
+const exporting = ref(false)
+const handleExport = async () => {
+  if (exporting.value) return
+  exporting.value = true
+  try {
+    await downloadExcel(exportPayments({ ...searchForm }), '收款列表')
+  } finally {
+    exporting.value = false
+  }
 }
 
 // 分页

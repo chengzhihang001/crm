@@ -12,7 +12,7 @@ from app.core.security import oauth2_scheme, decode_token
 from app.models.opportunity import SalesOpportunity, Contract
 from app.models.customer import Customer
 from app.models.user import User
-from app.api.common import apply_data_scope
+from app.api.common import apply_data_scope, check_scope_by_uid, scope_user_ids
 from app.schemas import (
     SalesOpportunityCreate, SalesOpportunityUpdate, SalesOpportunityResponse,
     SalesOpportunityListResponse, UpdateStageRequest, SalesFunnelResponse,
@@ -183,6 +183,7 @@ async def get_opportunity(
         SalesOpportunity.id == opportunity_id,
         SalesOpportunity.is_deleted == 0
     ).first()
+    check_scope_by_uid(db, current_user_id, 'opportunity', opp, '销售机会')
     
     if not opp:
         raise HTTPException(
@@ -235,6 +236,7 @@ async def update_opportunity(
         SalesOpportunity.id == opportunity_id,
         SalesOpportunity.is_deleted == 0
     ).first()
+    check_scope_by_uid(db, current_user_id, 'opportunity', opp, '销售机会')
     
     if not opp:
         raise HTTPException(
@@ -277,6 +279,7 @@ async def update_opportunity_stage(
         SalesOpportunity.id == opportunity_id,
         SalesOpportunity.is_deleted == 0
     ).first()
+    check_scope_by_uid(db, current_user_id, 'opportunity', opp, '销售机会')
     
     if not opp:
         raise HTTPException(
@@ -319,6 +322,7 @@ async def delete_opportunity(
         SalesOpportunity.id == opportunity_id,
         SalesOpportunity.is_deleted == 0
     ).first()
+    check_scope_by_uid(db, current_user_id, 'opportunity', opp, '销售机会')
     
     if not opp:
         raise HTTPException(
@@ -421,6 +425,12 @@ async def get_contracts(
 ):
     """获取合同列表"""
     query = db.query(Contract).filter(Contract.is_deleted == 0)
+    me = db.query(User).filter(User.id == current_user_id).first()
+    if me:
+        ids = scope_user_ids(db, me)
+        if ids is not None:
+            cust_ids = db.query(Customer.id).filter(Customer.owner_id.in_(ids))
+            query = query.filter(or_(Contract.customer_id.in_(cust_ids), Contract.created_by.in_(ids)))
     
     if keyword:
         query = query.filter(Contract.name.contains(keyword))
@@ -484,6 +494,7 @@ async def create_contract(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="客户不存在"
         )
+    check_scope_by_uid(db, current_user_id, 'customer', customer, '客户')
     
     # 生成合同编号
     count = db.query(func.count(Contract.id)).scalar()

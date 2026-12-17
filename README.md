@@ -89,9 +89,12 @@ npm run dev
 ```bash
 cd backend
 python test_full.py                  # 101 项全量接口自测（自动清理测试数据）
+python test_authz.py                 # 55 项权限/数据范围/授权闭环
+python test_scope_export.py          # 67 项按 ID 越权拦截（403）与客户/收款 xlsx 导出
 python test_api.py                   # 旧接口回归
 python scripts/ui_smoke.py           # Playwright 全页面冒烟（需前后端已启动）
 python scripts/ui_interact_smoke.py  # Playwright 关键弹窗/页签交互冒烟
+python scripts/ui_authz_smoke.py     # Playwright 菜单裁剪/越权路由/授权弹窗冒烟
 ```
 
 ### 鉴权与权限（2026-12-17 补齐）
@@ -103,3 +106,11 @@ python scripts/ui_interact_smoke.py  # Playwright 关键弹窗/页签交互冒�
 - **角色与用户管理**：角色支持编码（留空自动生成）、数据范围、权限点树（按模块查看/管理）；用户支持多角色、所属部门、账号类型（员工/介绍人）、关联合作方、企微 UserID；`system_field` 写接口仍仅管理员。
 - **前端**：菜单按 `can()` 权限点裁剪；路由守卫校验 token + 拉取用户 + `meta.perm` 越权跳回首页并提示；介绍人账号仅可进介绍人门户；新增个人中心、修改密码弹窗；下拉用户选项改用 `/basedata/options` 避免越权请求。
 - **自测**：`backend/test_authz.py`（55 项，权限/数据范围/角色用户授权闭环）、`backend/scripts/ui_authz_smoke.py`（角色权限弹窗、用户授权弹窗、个人中心、改密、销售菜单裁剪、越权路由拦截、授权页面零报错）。
+
+### 按 ID 越权拦截（行级数据范围）与 Excel 导出（2026-12-18 补齐）
+
+- **行级越权校验**：`app/api/common.py` 提供 `entity_in_scope / ensure_in_scope / check_scope_by_uid / resolve_scoped_target`。凡按 ID 读写的单条接口（详情、修改、删除、状态流转、子资源列表）在拿到对象后一律校验是否落在当前用户 `data_scope` 内，越权返回 `403 无权访问该XX（不在您的数据范围内）`，对象不存在仍返回 404。
+- **覆盖范围**：客户（含 360 概览、联系人、别名、协作人、流转日志、释放/指派/改负责人/划转申请）、服务单（进度、节点、参与人、毛利）、收款（详情、核销明细、退款、回款计划）、跟进记录、附件、评论、销售机会/合同、对外付款、费用、案件与当事人；收款登记会校验客户及每条核销对象，核销/删除明细同样受控。
+- **列表口径一致**：跟进、划转申请、回款计划、案件网格、收款提醒等列表接口统一按行级范围过滤，与详情拦截互补。
+- **真实导出**：`GET /api/v1/customers/export`、`GET /api/v1/payments/export` 由 openpyxl 生成 xlsx（表头加粗底色、冻结首行、列宽自适应，中文文件名 `客户列表_YYYYMMDD_HHMMSS.xlsx`），筛选参数与列表一致、始终套用数据范围；列表与导出的收款关键词同时匹配单号/流水号/备注/发票号/客户名称。前端客户管理、收款管理（含旧收款列表）的「导出」按钮已接真实下载，返回 JSON 错误时自动提示。
+- **自测**：`backend/test_scope_export.py` 67 项（37 条越权请求 403、本人数据正常读写、导出格式/文件名/表头/筛选/数据范围）。

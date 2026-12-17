@@ -12,8 +12,9 @@ from app.core.security import oauth2_scheme, decode_token
 from app.models.customer import Customer, CustomerTag, customer_tag_relations
 from app.models.user import User
 from app.models.customer_ext import CustomerAlias
-from app.api.common import next_no, apply_data_scope
+from app.api.common import next_no, apply_data_scope, check_scope_by_uid, d
 from app.utils.textnorm import norm_text, norm_phone
+from app.utils.excel import xlsx_response
 from app.schemas import (
     CustomerCreate, CustomerUpdate, CustomerResponse, CustomerListResponse,
     CustomerTagCreate, CustomerTagResponse, FollowRecordCreate, FollowRecordResponse,
@@ -211,6 +212,67 @@ async def create_customer(
     }
 
 
+@router.get("/export")
+def export_customers(
+    keyword: Optional[str] = Query(None, description="关键词搜索"),
+    type: Optional[str] = Query(None, description="客户类型"),
+    level: Optional[str] = Query(None, description="客户等级"),
+    status: Optional[str] = Query(None, description="客户状态"),
+    source: Optional[str] = Query(None, description="客户来源"),
+    owner_id: Optional[int] = Query(None, description="负责人ID"),
+    is_in_pool: Optional[int] = Query(None, description="是否在公海池"),
+    db: Session = Depends(get_db),
+    current_user_id: int = Depends(get_current_user_id)
+):
+    """导出客户列表（xlsx，沿用列表筛选与数据范围）"""
+    query = db.query(Customer).filter(Customer.is_deleted == 0)
+    me = db.query(User).filter(User.id == current_user_id).first()
+    if me:
+        query = apply_data_scope(query, Customer, me)
+    if keyword:
+        nk = norm_text(keyword)
+        alias_ids = [r[0] for r in db.query(CustomerAlias.customer_id).filter(
+            CustomerAlias.is_deleted == 0, CustomerAlias.norm_alias.contains(nk)).all()]
+        conds = [
+            Customer.name.contains(keyword),
+            Customer.contact_name.contains(keyword),
+            Customer.contact_phone.contains(keyword),
+            Customer.norm_name.contains(nk),
+        ]
+        if alias_ids:
+            conds.append(Customer.id.in_(alias_ids))
+        query = query.filter(or_(*conds))
+    if type:
+        query = query.filter(Customer.type == type)
+    if level:
+        query = query.filter(Customer.level == level)
+    if status:
+        query = query.filter(Customer.status == status)
+    if source:
+        query = query.filter(Customer.source == source)
+    if owner_id:
+        query = query.filter(Customer.owner_id == owner_id)
+    if is_in_pool is not None:
+        query = query.filter(Customer.is_in_pool == is_in_pool)
+    rows_data = query.order_by(Customer.created_at.desc()).limit(50000).all()
+    owner_ids = {c.owner_id for c in rows_data if c.owner_id}
+    owners = {}
+    if owner_ids:
+        owners = {u.id: (u.real_name or u.username) for u in db.query(User).filter(User.id.in_(owner_ids)).all()}
+    type_map = {'enterprise': '企业', 'personal': '个人'}
+    headers = ["客户编号", "客户名称", "类型", "等级", "状态", "来源", "主联系人", "联系电话", "邮箱",
+               "负责人", "是否公海", "最近跟进时间", "创建时间", "备注"]
+    rows = []
+    for c in rows_data:
+        rows.append([
+            c.customer_no, c.name, type_map.get(c.type, c.type or ''), c.level or '', c.status or '',
+            c.source or '', c.contact_name or '', c.contact_phone or '', c.contact_email or '',
+            owners.get(c.owner_id, ''), '是' if c.is_in_pool else '否',
+            d(c.last_follow_at), d(c.created_at), c.remark or '',
+        ])
+    return xlsx_response("客户列表", headers, rows, sheet_title="客户列表")
+
+
 @router.get("/{customer_id}", response_model=dict)
 async def get_customer(
     customer_id: int,
@@ -222,6 +284,7 @@ async def get_customer(
         Customer.id == customer_id,
         Customer.is_deleted == 0
     ).first()
+    check_scope_by_uid(db, current_user_id, 'customer', customer, '客户')
     
     if not customer:
         raise HTTPException(
@@ -284,6 +347,7 @@ async def update_customer(
         Customer.id == customer_id,
         Customer.is_deleted == 0
     ).first()
+    check_scope_by_uid(db, current_user_id, 'customer', customer, '客户')
     
     if not customer:
         raise HTTPException(
@@ -336,6 +400,7 @@ async def delete_customer(
         Customer.id == customer_id,
         Customer.is_deleted == 0
     ).first()
+    check_scope_by_uid(db, current_user_id, 'customer', customer, '客户')
     
     if not customer:
         raise HTTPException(
@@ -368,6 +433,7 @@ async def transfer_customer(
         Customer.id == customer_id,
         Customer.is_deleted == 0
     ).first()
+    check_scope_by_uid(db, current_user_id, 'customer', customer, '客户')
     
     if not customer:
         raise HTTPException(
@@ -447,6 +513,7 @@ async def return_to_pool(
         Customer.id == customer_id,
         Customer.is_deleted == 0
     ).first()
+    check_scope_by_uid(db, current_user_id, 'customer', customer, '客户')
     
     if not customer:
         raise HTTPException(

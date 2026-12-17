@@ -77,3 +77,13 @@ export const getPaymentReminders = (params) => {
     params
   })
 }
+
+// 导出收款列表（xlsx，沿用列表筛选与数据范围）
+export const exportPayments = (params) => {
+  return request({
+    url: '/payments/export',
+    method: 'get',
+    params,
+    responseType: 'blob'
+  })
+}

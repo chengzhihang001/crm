@@ -17,7 +17,7 @@ from app.models.operation_log import OperationLog
 from app.models.user import User
 from app.models.customer import Customer
 from app.models.service import Service
-from app.api.common import scope_user_ids
+from app.api.common import scope_user_ids, check_scope_by_uid
 
 router = APIRouter()
 
@@ -138,6 +138,12 @@ class SyncColorBody(BaseModel):
     color: Optional[str] = ""
 
 
+def _get_case_scoped(db: Session, case_id: int, uid: int) -> Case:
+    c = _get_case_or_404(db, case_id)
+    check_scope_by_uid(db, uid, 'case', c, '案件')
+    return c
+
+
 def _get_case_by_source(db: Session, sheet: str, row: int) -> Case:
     sheet = (sheet or '').strip()
     if sheet not in SOURCE_SHEETS:
@@ -235,6 +241,14 @@ def grid_cases(db: Session = Depends(get_db),
     sheets = {}
     q = (db.query(Case).filter(Case.is_deleted == 0)
          .order_by(Case.source_sheet, Case.source_row))
+    me = db.query(User).filter(User.id == current_user_id).first()
+    if me:
+        ids = scope_user_ids(db, me)
+        if ids is not None:
+            cust_ids = db.query(Customer.id).filter(Customer.owner_id.in_(ids))
+            svc_ids = db.query(Service.id).filter(Service.owner_id.in_(ids))
+            q = q.filter(or_(Case.customer_id.in_(cust_ids), Case.service_id.in_(svc_ids),
+                             Case.created_by.in_(ids)))
     for c in q.all():
         ent = sheets.setdefault(c.source_sheet, {"headers": headers, "rows": {}, "row_colors": {}})
         if c.row_color:
@@ -258,6 +272,7 @@ def set_row_color(body: SyncColorBody, db: Session = Depends(get_db),
                   current_user_id: int = Depends(get_current_user_id)):
     """工作台行标色落库（按来源表 + 原行号）：color 为 ARGB，传空表示清除。"""
     c = _get_case_by_source(db, body.sheet, body.row)
+    check_scope_by_uid(db, current_user_id, 'case', c, '案件')
     color = (body.color or '').strip().upper()
     allowed = {'', 'FFFF4D4D', 'FF33CC33', 'FFFFD400', 'FF4D94FF'}
     if color not in allowed:
@@ -280,6 +295,7 @@ def lookup_case(sheet: str, row: int, db: Session = Depends(get_db),
                 current_user_id: int = Depends(get_current_user_id)):
     """按来源表 + 行号查案件（含跟进记录）。"""
     c = _get_case_by_source(db, sheet, row)
+    check_scope_by_uid(db, current_user_id, 'case', c, '案件')
     notes = (db.query(CaseNote).filter(CaseNote.case_id == c.id, CaseNote.is_deleted == 0)
              .order_by(CaseNote.id.desc()).all())
     data = case_dict(c)
@@ -292,6 +308,7 @@ def push_case(body: SyncPushBody, db: Session = Depends(get_db),
               current_user_id: int = Depends(get_current_user_id)):
     """按来源表 + 行号写字段（工作台上传队列的落库接口）。"""
     c = _get_case_by_source(db, body.sheet, body.row)
+    check_scope_by_uid(db, current_user_id, 'case', c, '案件')
     user = db.query(User).filter(User.id == current_user_id).first()
     changed = _apply_case_values(db, c, body.values, user)
     db.add(OperationLog(user_id=current_user_id, username=user.username if user else None,
@@ -310,6 +327,7 @@ def push_note(body: SyncNoteBody, db: Session = Depends(get_db),
               current_user_id: int = Depends(get_current_user_id)):
     """按来源表 + 行号追加跟进记录（工作台备注落库接口）。"""
     c = _get_case_by_source(db, body.sheet, body.row)
+    check_scope_by_uid(db, current_user_id, 'case', c, '案件')
     content = (body.content or '').strip()
     if not content:
         raise HTTPException(status_code=400, detail="跟进内容不能为空")
@@ -334,7 +352,7 @@ def push_note(body: SyncNoteBody, db: Session = Depends(get_db),
 async def get_case(case_id: int, db: Session = Depends(get_db),
                    current_user_id: int = Depends(get_current_user_id)):
     """案件详情（含跟进记录）"""
-    c = _get_case_or_404(db, case_id)
+    c = _get_case_scoped(db, case_id, current_user_id)
     notes = (db.query(CaseNote).filter(CaseNote.case_id == case_id, CaseNote.is_deleted == 0)
              .order_by(CaseNote.id.desc()).all())
     data = case_dict(c)
@@ -350,7 +368,7 @@ class CaseUpdateBody(BaseModel):
 async def update_case(case_id: int, body: CaseUpdateBody, db: Session = Depends(get_db),
                       current_user_id: int = Depends(get_current_user_id)):
     """修改案件字段：系统字段写列，自定义字段写 extra"""
-    c = _get_case_or_404(db, case_id)
+    c = _get_case_scoped(db, case_id, current_user_id)
     custom_codes = {code for (code,) in db.query(FieldDef.code).filter(
         FieldDef.entity == 'case', FieldDef.is_system == 0).all()}
     changed = []
@@ -407,7 +425,7 @@ class NoteBody(BaseModel):
 async def add_note(case_id: int, body: NoteBody, db: Session = Depends(get_db),
                    current_user_id: int = Depends(get_current_user_id)):
     """新增跟进记录"""
-    c = _get_case_or_404(db, case_id)
+    c = _get_case_scoped(db, case_id, current_user_id)
     content = (body.content or '').strip()
     if not content:
         raise HTTPException(status_code=400, detail="跟进内容不能为空")
@@ -430,7 +448,7 @@ async def add_note(case_id: int, body: NoteBody, db: Session = Depends(get_db),
 @router.get("/{case_id}/notes", response_model=dict)
 async def list_notes(case_id: int, db: Session = Depends(get_db),
                      current_user_id: int = Depends(get_current_user_id)):
-    _get_case_or_404(db, case_id)
+    _get_case_scoped(db, case_id, current_user_id)
     notes = (db.query(CaseNote).filter(CaseNote.case_id == case_id, CaseNote.is_deleted == 0)
              .order_by(CaseNote.id.desc()).all())
     return {"code": 200, "message": "查询成功", "data": [note_dict(n) for n in notes]}

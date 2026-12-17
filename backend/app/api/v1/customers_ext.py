@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.api.common import (
     ok, num, d, get_me, get_uid, notify, log_op, get_rule, apply_data_scope,
+    ensure_in_scope, scope_user_ids,
 )
 from app.utils.textnorm import norm_text, norm_phone
 from app.models.customer import Customer
@@ -42,17 +43,23 @@ def _user_name(db, uid):
     return (u.real_name or u.username) if u else ''
 
 
-def _get_customer(db, cid):
+def _uid_user(db, uid):
+    return db.query(User).filter(User.id == uid).first()
+
+
+def _get_customer(db, cid, user=None):
     c = db.query(Customer).filter(Customer.id == cid, Customer.is_deleted == 0).first()
     if not c:
         raise HTTPException(404, "客户不存在")
+    if user is not None:
+        ensure_in_scope(db, user, 'customer', c, '客户')
     return c
 
 
 # ============================ 联系人 ============================
 @router.get("/{customer_id}/contacts", response_model=dict)
 async def list_contacts(customer_id: int, db: Session = Depends(get_db), uid: int = Depends(get_uid)):
-    _get_customer(db, customer_id)
+    _get_customer(db, customer_id, _uid_user(db, uid))
     rows = db.query(Contact).filter(Contact.customer_id == customer_id, Contact.is_deleted == 0) \
         .order_by(Contact.is_primary.desc(), Contact.id.asc()).all()
     items = []
@@ -67,7 +74,7 @@ async def list_contacts(customer_id: int, db: Session = Depends(get_db), uid: in
 
 @router.post("/{customer_id}/contacts", response_model=dict)
 async def create_contact(customer_id: int, data: dict = Body(...), db: Session = Depends(get_db), me: User = Depends(get_me)):
-    c = _get_customer(db, customer_id)
+    c = _get_customer(db, customer_id, me)
     if not data.get('name'):
         raise HTTPException(400, "联系人姓名不能为空")
     is_primary = 1 if data.get('is_primary') else 0
@@ -97,6 +104,7 @@ async def update_contact(contact_id: int, data: dict = Body(...), db: Session = 
     obj = db.query(Contact).filter(Contact.id == contact_id, Contact.is_deleted == 0).first()
     if not obj:
         raise HTTPException(404, "联系人不存在")
+    ensure_in_scope(db, me, 'contact', obj, '联系人')
     for k in ('name', 'position', 'phone', 'wechat', 'email', 'is_primary', 'remark', 'extra_json'):
         if k in data:
             setattr(obj, k, data[k])
@@ -112,6 +120,7 @@ async def delete_contact(contact_id: int, db: Session = Depends(get_db), me: Use
     obj = db.query(Contact).filter(Contact.id == contact_id, Contact.is_deleted == 0).first()
     if not obj:
         raise HTTPException(404, "联系人不存在")
+    ensure_in_scope(db, me, 'contact', obj, '联系人')
     obj.is_deleted = 1
     db.commit()
     return ok(None, "删除成功")
@@ -120,7 +129,7 @@ async def delete_contact(contact_id: int, db: Session = Depends(get_db), me: Use
 # ============================ 别名 ============================
 @router.get("/{customer_id}/aliases", response_model=dict)
 async def list_aliases(customer_id: int, db: Session = Depends(get_db), uid: int = Depends(get_uid)):
-    _get_customer(db, customer_id)
+    _get_customer(db, customer_id, _uid_user(db, uid))
     rows = db.query(CustomerAlias).filter(CustomerAlias.customer_id == customer_id,
                                           CustomerAlias.is_deleted == 0).order_by(CustomerAlias.id).all()
     return ok([{"id": r.id, "alias": r.alias, "source": r.source, "created_at": d(r.created_at)} for r in rows])
@@ -128,7 +137,7 @@ async def list_aliases(customer_id: int, db: Session = Depends(get_db), uid: int
 
 @router.post("/{customer_id}/aliases", response_model=dict)
 async def create_alias(customer_id: int, data: dict = Body(...), db: Session = Depends(get_db), me: User = Depends(get_me)):
-    _get_customer(db, customer_id)
+    _get_customer(db, customer_id, me)
     alias = (data.get('alias') or '').strip()
     if not alias:
         raise HTTPException(400, "别名不能为空")
@@ -149,6 +158,7 @@ async def delete_alias(alias_id: int, db: Session = Depends(get_db), me: User = 
     obj = db.query(CustomerAlias).filter(CustomerAlias.id == alias_id, CustomerAlias.is_deleted == 0).first()
     if not obj:
         raise HTTPException(404, "别名不存在")
+    ensure_in_scope(db, me, 'alias', obj, '客户别名')
     obj.is_deleted = 1
     db.commit()
     return ok(None, "删除成功")
@@ -157,7 +167,7 @@ async def delete_alias(alias_id: int, db: Session = Depends(get_db), me: User = 
 # ============================ 跨部门协作人 ============================
 @router.get("/{customer_id}/collaborators", response_model=dict)
 async def list_collaborators(customer_id: int, db: Session = Depends(get_db), uid: int = Depends(get_uid)):
-    _get_customer(db, customer_id)
+    _get_customer(db, customer_id, _uid_user(db, uid))
     rows = db.query(CustomerCollaborator).filter(
         CustomerCollaborator.customer_id == customer_id,
         CustomerCollaborator.status == 1
@@ -178,7 +188,7 @@ async def list_collaborators(customer_id: int, db: Session = Depends(get_db), ui
 
 @router.post("/{customer_id}/collaborators", response_model=dict)
 async def add_collaborator(customer_id: int, data: dict = Body(...), db: Session = Depends(get_db), me: User = Depends(get_me)):
-    _get_customer(db, customer_id)
+    c = _get_customer(db, customer_id, me)
     user_id = data.get('user_id')
     if not user_id:
         raise HTTPException(400, "请选择协作人")
@@ -201,7 +211,7 @@ async def add_collaborator(customer_id: int, data: dict = Body(...), db: Session
                                added_by=me.id, status=1)
     db.add(obj)
     db.flush()
-    notify(db, user_id, 'system', f"你被添加为协作人：{_get_customer(db, customer_id).name}",
+    notify(db, user_id, 'system', f"你被添加为协作人：{c.name}",
            f"{me.real_name or me.username} 将你添加为客户协作人，可查看并跟进该客户。",
            'customer', customer_id)
     db.commit()
@@ -214,6 +224,7 @@ async def remove_collaborator(collab_id: int, db: Session = Depends(get_db), me:
     obj = db.query(CustomerCollaborator).filter(CustomerCollaborator.id == collab_id).first()
     if not obj:
         raise HTTPException(404, "协作关系不存在")
+    ensure_in_scope(db, me, 'collaborator', obj, '协作关系')
     obj.status = 0
     obj.removed_at = datetime.now()
     db.commit()
@@ -223,7 +234,7 @@ async def remove_collaborator(collab_id: int, db: Session = Depends(get_db), me:
 # ============================ 客户 360 概览 ============================
 @router.get("/{customer_id}/overview", response_model=dict)
 async def customer_overview(customer_id: int, db: Session = Depends(get_db), uid: int = Depends(get_uid)):
-    c = _get_customer(db, customer_id)
+    c = _get_customer(db, customer_id, _uid_user(db, uid))
     owner = db.query(User).filter(User.id == c.owner_id).first() if c.owner_id else None
     channel = db.query(Channel).filter(Channel.id == c.channel_id).first() if c.channel_id else None
     dept = db.query(Department).filter(Department.id == c.department_id).first() if c.department_id else None
@@ -347,7 +358,7 @@ async def customer_overview(customer_id: int, db: Session = Depends(get_db), uid
 @router.post("/{customer_id}/release", response_model=dict)
 async def release_customer(customer_id: int, data: dict = Body(default={}), db: Session = Depends(get_db),
                            me: User = Depends(get_me)):
-    c = _get_customer(db, customer_id)
+    c = _get_customer(db, customer_id, me)
     if c.is_in_pool:
         raise HTTPException(400, "客户已在公海")
     old_owner = c.owner_id
@@ -365,7 +376,7 @@ async def release_customer(customer_id: int, data: dict = Body(default={}), db: 
 
 @router.post("/{customer_id}/assign", response_model=dict)
 async def assign_customer(customer_id: int, data: dict = Body(...), db: Session = Depends(get_db), me: User = Depends(get_me)):
-    c = _get_customer(db, customer_id)
+    c = _get_customer(db, customer_id, me)
     owner_id = data.get('owner_id')
     owner = db.query(User).filter(User.id == owner_id, User.is_deleted == 0).first()
     if not owner:
@@ -387,7 +398,7 @@ async def assign_customer(customer_id: int, data: dict = Body(...), db: Session 
 
 @router.post("/{customer_id}/change-owner", response_model=dict)
 async def change_owner(customer_id: int, data: dict = Body(...), db: Session = Depends(get_db), me: User = Depends(get_me)):
-    c = _get_customer(db, customer_id)
+    c = _get_customer(db, customer_id, me)
     owner_id = data.get('owner_id')
     owner = db.query(User).filter(User.id == owner_id, User.is_deleted == 0).first()
     if not owner:
@@ -409,6 +420,7 @@ async def change_owner(customer_id: int, data: dict = Body(...), db: Session = D
 
 @router.get("/{customer_id}/pool-logs", response_model=dict)
 async def customer_pool_logs(customer_id: int, db: Session = Depends(get_db), uid: int = Depends(get_uid)):
+    _get_customer(db, customer_id, _uid_user(db, uid))
     rows = db.query(PoolLog).filter(PoolLog.customer_id == customer_id).order_by(PoolLog.id.desc()).all()
     return ok([{
         "id": r.id, "action": r.action, "from_owner_name": _user_name(db, r.from_owner_id),
@@ -509,6 +521,7 @@ async def create_transfer_request(data: dict = Body(...), db: Session = Depends(
     c = db.query(Customer).filter(Customer.id == cid, Customer.is_deleted == 0).first()
     if not c:
         raise HTTPException(404, "客户不存在")
+    ensure_in_scope(db, me, 'customer', c, '客户')
     if c.is_in_pool or not c.owner_id:
         raise HTTPException(400, "该客户在公海或无负责人，直接认领/指派即可")
     if c.owner_id == me.id:
@@ -540,6 +553,10 @@ async def list_transfer_requests(status: Optional[str] = Query(None), db: Sessio
     if status:
         q = q.filter(TransferRequest.status == status)
     rows = q.order_by(TransferRequest.id.desc()).limit(200).all()
+    ids = scope_user_ids(db, me)
+    if ids is not None:
+        rows = [tr for tr in rows if tr.applicant_id in ids or tr.from_owner_id in ids
+                or tr.handler_id in ids or tr.handler_id == me.id]
     items = []
     for tr in rows:
         c = db.query(Customer).filter(Customer.id == tr.customer_id).first()

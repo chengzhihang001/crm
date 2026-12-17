@@ -13,7 +13,8 @@ from app.models.payment import Payment, PaymentPlan, PaymentReminder
 from app.models.customer import Customer
 from app.models.opportunity import Contract
 from app.models.user import User
-from app.api.common import scope_user_ids
+from app.api.common import scope_user_ids, check_scope_by_uid, d
+from app.utils.excel import xlsx_response
 from app.schemas import (
     PaymentCreate, PaymentUpdate, PaymentResponse, PaymentListResponse,
     ReconcileRequest, PaymentFilterParams,
@@ -60,10 +61,14 @@ async def get_payments(
     
     # 应用筛选条件
     if keyword:
+        kw_cust_ids = db.query(Customer.id).filter(Customer.name.contains(keyword))
         query = query.filter(
             or_(
                 Payment.payment_no.contains(keyword),
-                Payment.transaction_no.contains(keyword)
+                Payment.transaction_no.contains(keyword),
+                Payment.remark.contains(keyword),
+                Payment.invoice_no.contains(keyword),
+                Payment.customer_id.in_(kw_cust_ids)
             )
         )
     if customer_id:
@@ -221,6 +226,68 @@ async def create_payment(
     }
 
 
+@router.get("/export")
+def export_payments(
+    keyword: Optional[str] = Query(None, description="关键词搜索"),
+    customer_id: Optional[int] = Query(None, description="客户ID"),
+    contract_id: Optional[int] = Query(None, description="合同ID"),
+    payment_type: Optional[str] = Query(None, description="收款类型"),
+    reconciliation_status: Optional[str] = Query(None, description="核对状态"),
+    start_date: Optional[date] = Query(None, description="开始日期"),
+    end_date: Optional[date] = Query(None, description="结束日期"),
+    db: Session = Depends(get_db),
+    current_user_id: int = Depends(get_current_user_id)
+):
+    """导出收款列表（xlsx，沿用列表筛选与数据范围）"""
+    query = db.query(Payment).filter(Payment.is_deleted == 0)
+    me = db.query(User).filter(User.id == current_user_id).first()
+    if me:
+        ids = scope_user_ids(db, me)
+        if ids is not None:
+            cust_ids = db.query(Customer.id).filter(Customer.owner_id.in_(ids))
+            query = query.filter(or_(Payment.customer_id.in_(cust_ids), Payment.created_by.in_(ids)))
+    if keyword:
+        kw_cust_ids = db.query(Customer.id).filter(Customer.name.contains(keyword))
+        query = query.filter(or_(
+            Payment.payment_no.contains(keyword),
+            Payment.transaction_no.contains(keyword),
+            Payment.remark.contains(keyword),
+            Payment.invoice_no.contains(keyword),
+            Payment.customer_id.in_(kw_cust_ids),
+        ))
+    if customer_id:
+        query = query.filter(Payment.customer_id == customer_id)
+    if contract_id:
+        query = query.filter(Payment.contract_id == contract_id)
+    if payment_type:
+        query = query.filter(Payment.payment_type == payment_type)
+    if reconciliation_status:
+        query = query.filter(Payment.reconciliation_status == reconciliation_status)
+    if start_date:
+        query = query.filter(Payment.payment_date >= start_date)
+    if end_date:
+        query = query.filter(Payment.payment_date <= end_date)
+    rows_data = query.order_by(Payment.created_at.desc()).all()
+    headers = ["收款单号", "收款日期", "客户名称", "合同名称", "收/退款", "款项类型", "收款方式",
+               "金额", "核对状态", "交易流水号", "付款方", "发票号", "备注", "登记人", "创建时间"]
+    kind_map = {'receipt': '收款', 'refund': '退款'}
+    rec_map = {'pending': '待核对', 'confirmed': '已核对'}
+    rows = []
+    for p_ in rows_data:
+        cust = db.query(Customer).filter(Customer.id == p_.customer_id).first()
+        ct = db.query(Contract).filter(Contract.id == p_.contract_id).first() if p_.contract_id else None
+        creator = db.query(User).filter(User.id == p_.created_by).first() if p_.created_by else None
+        rows.append([
+            p_.payment_no, d(p_.payment_date), cust.name if cust else '', ct.name if ct else '',
+            kind_map.get(p_.payment_kind, p_.payment_kind or ''), p_.payment_type or '',
+            p_.payment_method or '', float(p_.amount) if p_.amount is not None else '',
+            rec_map.get(p_.reconciliation_status, p_.reconciliation_status or ''),
+            p_.transaction_no or '', getattr(p_, 'payer_name', None) or '', p_.invoice_no or '',
+            p_.remark or '', (creator.real_name or creator.username) if creator else '', d(p_.created_at),
+        ])
+    return xlsx_response("收款列表", headers, rows, sheet_title="收款列表")
+
+
 @router.get("/{payment_id}", response_model=dict)
 async def get_payment(
     payment_id: int,
@@ -232,6 +299,7 @@ async def get_payment(
         Payment.id == payment_id,
         Payment.is_deleted == 0
     ).first()
+    check_scope_by_uid(db, current_user_id, 'payment', payment, '收款单')
     
     if not payment:
         raise HTTPException(
@@ -292,6 +360,7 @@ async def update_payment(
         Payment.id == payment_id,
         Payment.is_deleted == 0
     ).first()
+    check_scope_by_uid(db, current_user_id, 'payment', payment, '收款单')
     
     if not payment:
         raise HTTPException(
@@ -339,6 +408,7 @@ async def delete_payment(
         Payment.id == payment_id,
         Payment.is_deleted == 0
     ).first()
+    check_scope_by_uid(db, current_user_id, 'payment', payment, '收款单')
     
     if not payment:
         raise HTTPException(
@@ -377,6 +447,7 @@ async def reconcile_payment(
         Payment.id == payment_id,
         Payment.is_deleted == 0
     ).first()
+    check_scope_by_uid(db, current_user_id, 'payment', payment, '收款单')
     
     if not payment:
         raise HTTPException(
@@ -415,6 +486,7 @@ async def get_payment_plans(
         Contract.id == contract_id,
         Contract.is_deleted == 0
     ).first()
+    check_scope_by_uid(db, current_user_id, 'contract', contract, '合同')
     
     if not contract:
         raise HTTPException(
@@ -489,6 +561,7 @@ async def create_payment_plan(
         Contract.id == contract_id,
         Contract.is_deleted == 0
     ).first()
+    check_scope_by_uid(db, current_user_id, 'contract', contract, '合同')
     
     if not contract:
         raise HTTPException(
@@ -535,6 +608,12 @@ async def get_payment_reminders(
 ):
     """获取收款提醒列表"""
     query = db.query(PaymentReminder).filter(PaymentReminder.is_deleted == 0)
+    me = db.query(User).filter(User.id == current_user_id).first()
+    if me:
+        ids = scope_user_ids(db, me)
+        if ids is not None:
+            cust_ids = db.query(Customer.id).filter(Customer.owner_id.in_(ids))
+            query = query.filter(PaymentReminder.customer_id.in_(cust_ids))
     
     if status:
         query = query.filter(PaymentReminder.status == status)

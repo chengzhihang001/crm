@@ -12,6 +12,7 @@ from app.core.security import oauth2_scheme, decode_token
 from app.models.follow_record import FollowRecord
 from app.models.customer import Customer
 from app.models.user import User
+from app.api.common import check_scope_by_uid
 from app.schemas import (
     FollowRecordCreate, FollowRecordResponse, FollowRecordListResponse
 )
@@ -39,6 +40,8 @@ async def get_follow_records(
     current_user_id: int = Depends(get_current_user_id)
 ):
     """获取客户的跟进记录列表"""
+    check_scope_by_uid(db, current_user_id, 'customer',
+                       db.query(Customer).filter(Customer.id == customer_id).first(), '客户')
     query = db.query(FollowRecord).filter(
         FollowRecord.customer_id == customer_id,
         FollowRecord.is_deleted == 0
@@ -105,6 +108,7 @@ async def create_follow_record(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="客户不存在"
         )
+    check_scope_by_uid(db, current_user_id, 'customer', customer, '客户')
     
     # 创建跟进记录
     record = FollowRecord(
@@ -155,6 +159,8 @@ async def get_follow_record(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="跟进记录不存在"
         )
+    check_scope_by_uid(db, current_user_id, 'customer',
+                       db.query(Customer).filter(Customer.id == record.customer_id).first(), '客户')
     
     creator = None
     if record.created_by:
@@ -196,6 +202,8 @@ async def delete_follow_record(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="跟进记录不存在"
         )
+    check_scope_by_uid(db, current_user_id, 'customer',
+                       db.query(Customer).filter(Customer.id == record.customer_id).first(), '客户')
     
     record.is_deleted = 1
     db.commit()

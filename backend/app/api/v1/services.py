@@ -13,7 +13,7 @@ from app.core.security import oauth2_scheme, decode_token
 from app.models.service import Service, ServiceTemplate, ServiceStage
 from app.models.customer import Customer
 from app.models.user import User
-from app.api.common import apply_data_scope
+from app.api.common import apply_data_scope, check_scope_by_uid
 from app.schemas import (
     ServiceCreate, ServiceUpdate, ServiceResponse, ServiceListResponse,
     ServiceTemplateCreate, ServiceTemplateResponse,
@@ -212,6 +212,7 @@ async def get_service(
         Service.id == service_id,
         Service.is_deleted == 0
     ).first()
+    check_scope_by_uid(db, current_user_id, 'service', service, '服务单')
     
     if not service:
         raise HTTPException(
@@ -290,6 +291,7 @@ async def update_service(
         Service.id == service_id,
         Service.is_deleted == 0
     ).first()
+    check_scope_by_uid(db, current_user_id, 'service', service, '服务单')
     
     if not service:
         raise HTTPException(
@@ -331,6 +333,7 @@ async def delete_service(
         Service.id == service_id,
         Service.is_deleted == 0
     ).first()
+    check_scope_by_uid(db, current_user_id, 'service', service, '服务单')
     
     if not service:
         raise HTTPException(
@@ -362,6 +365,7 @@ async def get_service_progress(
         Service.id == service_id,
         Service.is_deleted == 0
     ).first()
+    check_scope_by_uid(db, current_user_id, 'service', service, '服务单')
     
     if not service:
         raise HTTPException(
@@ -459,6 +463,8 @@ async def update_stage_status(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="节点不存在"
         )
+    check_scope_by_uid(db, current_user_id, 'service',
+                       db.query(Service).filter(Service.id == service_id).first(), '服务单')
     
     old_status = stage.status
     stage.status = data.status

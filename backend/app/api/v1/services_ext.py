@@ -8,7 +8,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.api.common import ok, num, d, parse_dt, parse_date, get_me, get_uid, notify, log_op
+from app.api.common import ok, num, d, parse_dt, parse_date, get_me, get_uid, notify, log_op, ensure_in_scope
 from app.models.service import Service, ServiceStage
 from app.models.delivery import ServiceMember, ServiceStageLog
 from app.models.customer_ext import Attachment
@@ -28,10 +28,16 @@ def _name(db, uid):
     return (u.real_name or u.username) if u else ''
 
 
-def _get_service(db, sid):
+def _uid_user(db, uid):
+    return db.query(User).filter(User.id == uid).first()
+
+
+def _get_service(db, sid, user=None):
     s = db.query(Service).filter(Service.id == sid, Service.is_deleted == 0).first()
     if not s:
         raise HTTPException(404, "服务单不存在")
+    if user is not None:
+        ensure_in_scope(db, user, 'service', s, '服务单')
     return s
 
 
@@ -72,7 +78,7 @@ def _refresh_progress(db, service):
 # ============================ 参与人 ============================
 @router.get("/{service_id}/members", response_model=dict)
 async def list_members(service_id: int, db: Session = Depends(get_db), uid: int = Depends(get_uid)):
-    _get_service(db, service_id)
+    _get_service(db, service_id, _uid_user(db, uid))
     rows = db.query(ServiceMember).filter(ServiceMember.service_id == service_id,
                                           ServiceMember.is_deleted == 0).order_by(ServiceMember.id).all()
     return ok([{"id": m.id, "user_id": m.user_id, "user_name": _name(db, m.user_id),
@@ -82,7 +88,7 @@ async def list_members(service_id: int, db: Session = Depends(get_db), uid: int 
 
 @router.post("/{service_id}/members", response_model=dict)
 async def add_member(service_id: int, data: dict = Body(...), db: Session = Depends(get_db), me: User = Depends(get_me)):
-    _get_service(db, service_id)
+    s = _get_service(db, service_id, me)
     user_id = data.get('user_id')
     if not user_id:
         raise HTTPException(400, "请选择参与人")
@@ -104,7 +110,7 @@ async def add_member(service_id: int, data: dict = Body(...), db: Session = Depe
                       remark=data.get('remark'), created_by=me.id)
     db.add(m)
     db.flush()
-    notify(db, user_id, 'system', f"你被加入服务单：{_get_service(db, service_id).name}",
+    notify(db, user_id, 'system', f"你被加入服务单：{s.name}",
            f"角色：{m.member_role}", 'service', service_id)
     db.commit()
     db.refresh(m)
@@ -116,6 +122,7 @@ async def remove_member(member_id: int, db: Session = Depends(get_db), me: User 
     m = db.query(ServiceMember).filter(ServiceMember.id == member_id, ServiceMember.is_deleted == 0).first()
     if not m:
         raise HTTPException(404, "成员不存在")
+    ensure_in_scope(db, me, 'service', db.query(Service).filter(Service.id == m.service_id).first(), '服务单')
     m.is_deleted = 1
     db.commit()
     return ok(None, "已移除")
@@ -124,7 +131,7 @@ async def remove_member(member_id: int, db: Session = Depends(get_db), me: User 
 # ============================ 节点 ============================
 @router.get("/{service_id}/stages", response_model=dict)
 async def list_stages(service_id: int, db: Session = Depends(get_db), uid: int = Depends(get_uid)):
-    s = _get_service(db, service_id)
+    s = _get_service(db, service_id, _uid_user(db, uid))
     rows = db.query(ServiceStage).filter(ServiceStage.service_id == service_id) \
         .order_by(ServiceStage.sort_order, ServiceStage.id).all()
     logs = db.query(ServiceStageLog).filter(ServiceStageLog.service_id == service_id) \
@@ -149,7 +156,7 @@ async def list_stages(service_id: int, db: Session = Depends(get_db), uid: int =
 
 @router.post("/{service_id}/stages", response_model=dict)
 async def add_stage(service_id: int, data: dict = Body(...), db: Session = Depends(get_db), me: User = Depends(get_me)):
-    _get_service(db, service_id)
+    _get_service(db, service_id, me)
     if not data.get('name'):
         raise HTTPException(400, "节点名称不能为空")
     max_order = db.query(func.max(ServiceStage.sort_order)).filter(ServiceStage.service_id == service_id).scalar() or 0
@@ -176,7 +183,7 @@ async def add_stage(service_id: int, data: dict = Body(...), db: Session = Depen
 @router.post("/{service_id}/stages/{stage_id}/complete", response_model=dict)
 async def complete_stage(service_id: int, stage_id: int, data: dict = Body(default={}),
                          db: Session = Depends(get_db), me: User = Depends(get_me)):
-    s = _get_service(db, service_id)
+    s = _get_service(db, service_id, me)
     st = db.query(ServiceStage).filter(ServiceStage.id == stage_id, ServiceStage.service_id == service_id).first()
     if not st:
         raise HTTPException(404, "节点不存在")
@@ -210,7 +217,7 @@ async def complete_stage(service_id: int, stage_id: int, data: dict = Body(defau
 @router.post("/{service_id}/stages/{stage_id}/reopen", response_model=dict)
 async def reopen_stage(service_id: int, stage_id: int, data: dict = Body(default={}),
                        db: Session = Depends(get_db), me: User = Depends(get_me)):
-    s = _get_service(db, service_id)
+    s = _get_service(db, service_id, me)
     st = db.query(ServiceStage).filter(ServiceStage.id == stage_id, ServiceStage.service_id == service_id).first()
     if not st:
         raise HTTPException(404, "节点不存在")
@@ -240,7 +247,7 @@ def _add_months(d: date, months: int) -> date:
 @router.post("/{service_id}/stages/generate-cycle", response_model=dict)
 async def generate_cycle_tasks(service_id: int, db: Session = Depends(get_db), me: User = Depends(get_me)):
     """为带重复周期的节点（如月度记账/季度申报）生成下一期任务"""
-    s = _get_service(db, service_id)
+    s = _get_service(db, service_id, me)
     parents = db.query(ServiceStage).filter(
         ServiceStage.service_id == service_id, ServiceStage.parent_stage_id.is_(None),
         ServiceStage.repeat_cycle != 'none'
@@ -303,7 +310,7 @@ async def generate_cycle_tasks(service_id: int, db: Session = Depends(get_db), m
 # ============================ 服务单毛利 ============================
 @router.get("/{service_id}/profit", response_model=dict)
 async def service_profit(service_id: int, db: Session = Depends(get_db), uid: int = Depends(get_uid)):
-    s = _get_service(db, service_id)
+    s = _get_service(db, service_id, _uid_user(db, uid))
     alloc_rows = db.query(PaymentAllocation).filter(
         PaymentAllocation.biz_type == 'service', PaymentAllocation.biz_id == service_id,
         PaymentAllocation.is_deleted == 0).all()
@@ -334,7 +341,7 @@ async def service_profit(service_id: int, db: Session = Depends(get_db), uid: in
 @router.put("/{service_id}/extra", response_model=dict)
 async def update_service_extra(service_id: int, data: dict = Body(...), db: Session = Depends(get_db),
                                me: User = Depends(get_me)):
-    s = _get_service(db, service_id)
+    s = _get_service(db, service_id, me)
     for k in ('business_line_id', 'legal_entity_id', 'contract_id', 'owner_id', 'status'):
         if k in data:
             setattr(s, k, data[k])

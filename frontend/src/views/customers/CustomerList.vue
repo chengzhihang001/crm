@@ -42,7 +42,7 @@
         <el-button type="primary" @click="handleAdd">
           <el-icon><Plus /></el-icon>新增客户
         </el-button>
-        <el-button @click="handleExport">
+        <el-button :loading="exporting" @click="handleExport">
           <el-icon><Download /></el-icon>导出
         </el-button>
       </div>
@@ -212,7 +212,8 @@
 import { ref, reactive, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { getCustomerList, createCustomer, updateCustomer, deleteCustomer, transferCustomer, returnToPool } from '@/api/customer'
+import { getCustomerList, createCustomer, updateCustomer, deleteCustomer, transferCustomer, returnToPool, exportCustomers } from '@/api/customer'
+import { downloadExcel } from '@/utils/download'
 import { basedataApi } from '@/api/crud'
 
 // 搜索表单
@@ -422,9 +423,16 @@ const handleDelete = async (row) => {
   }
 }
 
-// 导出
-const handleExport = () => {
-  ElMessage.info('导出功能开发中')
+// 导出（沿用当前筛选与数据范围，后端生成 xlsx）
+const exporting = ref(false)
+const handleExport = async () => {
+  if (exporting.value) return
+  exporting.value = true
+  try {
+    await downloadExcel(exportCustomers({ ...searchForm }), '客户列表')
+  } finally {
+    exporting.value = false
+  }
 }
 
 // 分页

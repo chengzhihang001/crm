@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Body
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.api.common import ok, d, get_me, get_uid, notify
+from app.api.common import ok, d, get_me, get_uid, notify, ensure_in_scope, check_scope_by_uid
 from app.models.case import Case, CaseNote
 from app.models.delivery import CaseParty
 from app.models.follow_record import FollowRecord
@@ -38,6 +38,7 @@ async def list_parties(case_id: int, db: Session = Depends(get_db), uid: int = D
     case = db.query(Case).filter(Case.id == case_id, Case.is_deleted == 0).first()
     if not case:
         raise HTTPException(404, "案件不存在")
+    check_scope_by_uid(db, uid, 'case', case, '案件')
     rows = db.query(CaseParty).filter(CaseParty.case_id == case_id, CaseParty.is_deleted == 0) \
         .order_by(CaseParty.is_primary.desc(), CaseParty.id).all()
     return ok([_party_dict(p) for p in rows])
@@ -48,6 +49,7 @@ async def create_party(case_id: int, data: dict = Body(...), db: Session = Depen
     case = db.query(Case).filter(Case.id == case_id, Case.is_deleted == 0).first()
     if not case:
         raise HTTPException(404, "案件不存在")
+    ensure_in_scope(db, me, 'case', case, '案件')
     if not data.get('name'):
         raise HTTPException(400, "当事人姓名/名称不能为空")
     p = CaseParty(
@@ -67,6 +69,7 @@ async def update_party(party_id: int, data: dict = Body(...), db: Session = Depe
     p = db.query(CaseParty).filter(CaseParty.id == party_id, CaseParty.is_deleted == 0).first()
     if not p:
         raise HTTPException(404, "当事人不存在")
+    ensure_in_scope(db, me, 'case', db.query(Case).filter(Case.id == p.case_id).first(), '案件')
     for k in ('party_type', 'name', 'id_type', 'id_no', 'phone', 'address', 'debt_amount', 'is_primary', 'remark'):
         if k in data:
             setattr(p, k, data[k])
@@ -79,6 +82,7 @@ async def delete_party(party_id: int, db: Session = Depends(get_db), me: User = 
     p = db.query(CaseParty).filter(CaseParty.id == party_id, CaseParty.is_deleted == 0).first()
     if not p:
         raise HTTPException(404, "当事人不存在")
+    ensure_in_scope(db, me, 'case', db.query(Case).filter(Case.id == p.case_id).first(), '案件')
     p.is_deleted = 1
     db.commit()
     return ok(None, "删除成功")

@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Body
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.api.common import ok, d, parse_dt, get_me, get_uid, notify, add_reminder
+from app.api.common import ok, d, parse_dt, get_me, get_uid, notify, add_reminder, resolve_scoped_target
 from app.models.customer_ext import Notification, Reminder, RecordComment
 from app.models.user import User
 from app.models.follow_record import FollowRecord
@@ -168,6 +168,7 @@ def _refresh_overdue(db, comments):
 @comment_router.get("", response_model=dict)
 async def list_comments(target_type: str = Query(...), target_id: int = Query(...),
                         db: Session = Depends(get_db), me: User = Depends(get_me)):
+    resolve_scoped_target(db, me, target_type, target_id)
     rows = db.query(RecordComment).filter(
         RecordComment.target_type == target_type, RecordComment.target_id == target_id,
         RecordComment.is_deleted == 0
@@ -225,6 +226,7 @@ async def create_comment(data: dict = Body(...), db: Session = Depends(get_db), 
         target = db.query(CaseNote).filter(CaseNote.id == target_id, CaseNote.is_deleted == 0).first()
     if not target:
         raise HTTPException(404, "被评论的记录不存在")
+    resolve_scoped_target(db, me, target_type, target_id)
     requires = 1 if data.get('requires_feedback') else 0
     fb_user = data.get('feedback_user_id')
     if requires and not fb_user:

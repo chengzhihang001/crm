@@ -25,6 +25,7 @@
             <div class="toolbar-left">
               <el-button type="primary" @click="openRecord">登记收款</el-button>
               <el-button type="warning" @click="openRefund()">退款冲销</el-button>
+              <el-button :loading="exporting" @click="handleExport">导出</el-button>
               <el-button @click="loadRecords">刷新</el-button>
             </div>
           </div>
@@ -294,7 +295,8 @@
 <script setup>
 import { ref, reactive, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { getPaymentList } from '@/api/payment'
+import { getPaymentList, exportPayments } from '@/api/payment'
+import { downloadExcel } from '@/utils/download'
 import { getCustomerList } from '@/api/customer'
 import { getServiceList } from '@/api/service'
 import { getContractList } from '@/api/opportunity'
@@ -335,6 +337,17 @@ const planText = (s) => ({ pending: '待回款', received: '已回款', overdue:
 const planType = (s) => ({ pending: 'warning', received: 'success', overdue: 'danger' }[s] || 'info')
 
 /* ---------- 收款记录 ---------- */
+const exporting = ref(false)
+const handleExport = async () => {
+  if (exporting.value) return
+  exporting.value = true
+  try {
+    await downloadExcel(exportPayments({ ...search }), '收款列表')
+  } finally {
+    exporting.value = false
+  }
+}
+
 const loadRecords = async () => {
   loading.value = true
   try {

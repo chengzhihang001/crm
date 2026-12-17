@@ -10,7 +10,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.api.common import ok, num, d, parse_dt, parse_date, get_me, get_uid, next_no, notify, log_op
+from app.api.common import ok, num, d, parse_dt, parse_date, get_me, get_uid, next_no, notify, log_op, ensure_in_scope, scope_user_ids, entity_in_scope
 from app.services.commissions import apply_commission_for_payment
 from app.models.payment import Payment, PaymentPlan
 from app.models.customer import Customer
@@ -106,6 +106,22 @@ def _payment_dict(db, p):
     }
 
 
+def _check_biz_scope(db, me, biz_type, biz_id, label='核销对象'):
+    """核销/回款对象的数据范围校验"""
+    if not biz_id:
+        raise HTTPException(400, "核销对象不能为空")
+    mapping = {'contract': (Contract, 'contract', '合同'), 'service': (Service, 'service', '服务单'),
+               'case': (Case, 'case', '案件'), 'plan': (PaymentPlan, 'payment_plan', '回款计划')}
+    if biz_type not in mapping:
+        raise HTTPException(400, "核销对象类型无效")
+    model, entity, name = mapping[biz_type]
+    obj = db.query(model).filter(model.id == int(biz_id)).first()
+    if not obj:
+        raise HTTPException(404, f"{name}不存在")
+    ensure_in_scope(db, me, entity, obj, name)
+    return obj
+
+
 @router.post("/record", response_model=dict)
 async def record_payment(data: dict = Body(...), db: Session = Depends(get_db), me: User = Depends(get_me)):
     """登记收款（可同时核销到多个合同/服务单/案件/回款计划期次；核销不完的作为预收款）"""
@@ -115,6 +131,7 @@ async def record_payment(data: dict = Body(...), db: Session = Depends(get_db), 
     customer = db.query(Customer).filter(Customer.id == customer_id, Customer.is_deleted == 0).first()
     if not customer:
         raise HTTPException(404, "客户不存在")
+    ensure_in_scope(db, me, 'customer', customer, '客户')
     try:
         amount = Decimal(str(data.get('amount')))
     except Exception:
@@ -163,6 +180,7 @@ async def record_payment(data: dict = Body(...), db: Session = Depends(get_db), 
         biz_id = a.get('biz_id')
         if not biz_id:
             raise HTTPException(400, "核销对象不能为空")
+        _check_biz_scope(db, me, biz_type, biz_id)
         alloc = PaymentAllocation(payment_id=payment.id, biz_type=biz_type, biz_id=int(biz_id),
                                   plan_id=a.get('plan_id') or None, amount=amt,
                                   remark=a.get('remark'), created_by=me.id)
@@ -191,6 +209,7 @@ async def refund_payment(data: dict = Body(...), db: Session = Depends(get_db), 
     orig = db.query(Payment).filter(Payment.id == oid, Payment.is_deleted == 0).first()
     if not orig:
         raise HTTPException(404, "原收款单不存在")
+    ensure_in_scope(db, me, 'payment', orig, '原收款单')
     if orig.payment_kind == 'refund':
         raise HTTPException(400, "退款单不能再次退款")
     try:
@@ -260,6 +279,7 @@ async def list_allocations(payment_id: int, db: Session = Depends(get_db), uid: 
     p = db.query(Payment).filter(Payment.id == payment_id, Payment.is_deleted == 0).first()
     if not p:
         raise HTTPException(404, "收款单不存在")
+    ensure_in_scope(db, db.query(User).filter(User.id == uid).first(), 'payment', p, '收款单')
     rows = db.query(PaymentAllocation).filter(PaymentAllocation.payment_id == payment_id,
                                               PaymentAllocation.is_deleted == 0).order_by(PaymentAllocation.id).all()
     total = sum(Decimal(str(a.amount or 0)) for a in rows)
@@ -276,6 +296,7 @@ async def add_allocation(payment_id: int, data: dict = Body(...), db: Session = 
     p = db.query(Payment).filter(Payment.id == payment_id, Payment.is_deleted == 0).first()
     if not p:
         raise HTTPException(404, "收款单不存在")
+    ensure_in_scope(db, me, 'payment', p, '收款单')
     try:
         amt = Decimal(str(data.get('amount')))
     except Exception:
@@ -290,6 +311,7 @@ async def add_allocation(payment_id: int, data: dict = Body(...), db: Session = 
     biz_id = data.get('biz_id')
     if not biz_id:
         raise HTTPException(400, "核销对象不能为空")
+    _check_biz_scope(db, me, biz_type, biz_id)
     existing = sum(Decimal(str(a.amount or 0)) for a in db.query(PaymentAllocation).filter(
         PaymentAllocation.payment_id == payment_id, PaymentAllocation.is_deleted == 0).all())
     if p.payment_kind == 'receipt' and existing + amt > Decimal(str(p.amount or 0)):
@@ -313,6 +335,7 @@ async def delete_allocation(alloc_id: int, db: Session = Depends(get_db), me: Us
     a = db.query(PaymentAllocation).filter(PaymentAllocation.id == alloc_id, PaymentAllocation.is_deleted == 0).first()
     if not a:
         raise HTTPException(404, "核销记录不存在")
+    ensure_in_scope(db, me, 'payment_allocation', a, '核销记录')
     a.is_deleted = 1
     db.flush()
     if a.plan_id:
@@ -349,6 +372,11 @@ async def list_plans(status: Optional[str] = Query(None), customer_name: Optiona
                      db: Session = Depends(get_db), uid: int = Depends(get_uid)):
     rows = db.query(PaymentPlan).filter(PaymentPlan.is_deleted == 0).order_by(
         PaymentPlan.planned_date.asc(), PaymentPlan.id.asc()).all()
+    me = db.query(User).filter(User.id == uid).first()
+    if me:
+        ids = scope_user_ids(db, me)
+        if ids is not None:
+            rows = [p for p in rows if entity_in_scope(db, me, 'payment_plan', p)]
     items = [_plan_dict(db, p) for p in rows]
     if status:
         items = [x for x in items if x['status'] == status]
@@ -368,6 +396,10 @@ async def create_plan(data: dict = Body(...), db: Session = Depends(get_db), me:
         raise HTTPException(400, "阶段名称不能为空")
     if data.get('contract_id') is None and data.get('service_id') is None:
         raise HTTPException(400, "回款计划必须关联合同或服务单")
+    if data.get('contract_id'):
+        _check_biz_scope(db, me, 'contract', data.get('contract_id'))
+    if data.get('service_id'):
+        _check_biz_scope(db, me, 'service', data.get('service_id'))
     plan = PaymentPlan(
         contract_id=data.get('contract_id') or None, service_id=data.get('service_id') or None,
         period_no=data.get('period_no'), stage_name=data['stage_name'],
@@ -388,6 +420,7 @@ async def update_plan(plan_id: int, data: dict = Body(...), db: Session = Depend
     plan = db.query(PaymentPlan).filter(PaymentPlan.id == plan_id, PaymentPlan.is_deleted == 0).first()
     if not plan:
         raise HTTPException(404, "回款计划不存在")
+    ensure_in_scope(db, me, 'payment_plan', plan, '回款计划')
     for k in ('stage_name', 'payment_type', 'trigger_condition', 'remark', 'period_no', 'stage_order'):
         if k in data:
             setattr(plan, k, data[k])
@@ -406,6 +439,7 @@ async def delete_plan(plan_id: int, db: Session = Depends(get_db), me: User = De
     plan = db.query(PaymentPlan).filter(PaymentPlan.id == plan_id, PaymentPlan.is_deleted == 0).first()
     if not plan:
         raise HTTPException(404, "回款计划不存在")
+    ensure_in_scope(db, me, 'payment_plan', plan, '回款计划')
     plan.is_deleted = 1
     db.commit()
     return ok(None, "删除成功")

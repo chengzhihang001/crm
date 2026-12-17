@@ -84,3 +84,13 @@ export const createCustomerTag = (data) => {
     data
   })
 }
+
+// 导出客户列表（xlsx，沿用列表筛选与数据范围）
+export const exportCustomers = (params) => {
+  return request({
+    url: '/customers/export',
+    method: 'get',
+    params,
+    responseType: 'blob'
+  })
+}
