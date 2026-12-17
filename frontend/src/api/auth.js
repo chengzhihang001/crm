@@ -34,3 +34,11 @@ export const getUserInfo = () => {
     method: 'get'
   })
 }
+
+export const changePassword = (data) => {
+  return request({
+    url: '/auth/password',
+    method: 'put',
+    data
+  })
+}

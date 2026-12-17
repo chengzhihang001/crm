@@ -9,7 +9,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.api.common import ok, num, d, parse_dt, parse_date, get_me, get_uid, next_no, log_op
+from app.api.common import ok, num, d, parse_dt, parse_date, get_me, get_uid, next_no, log_op, scope_user_ids
 from app.services.approval_flow import create_approval
 from app.models.finance_ext import Payout, Expense, PaymentAllocation
 from app.models.basedata import LegalEntity, Partner
@@ -69,6 +69,11 @@ async def list_payouts(keyword: Optional[str] = Query(None), status: Optional[st
                        page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=1000),
                        db: Session = Depends(get_db), uid: int = Depends(get_uid)):
     q = db.query(Payout).filter(Payout.is_deleted == 0)
+    me = db.query(User).filter(User.id == uid).first()
+    if me:
+        ids = scope_user_ids(db, me)
+        if ids is not None:
+            q = q.filter(Payout.created_by.in_(ids))
     if keyword:
         q = q.filter(Payout.reason.contains(keyword) | Payout.payout_no.contains(keyword)
                      | Payout.voucher_no.contains(keyword))
@@ -180,6 +185,11 @@ async def list_expenses(keyword: Optional[str] = Query(None), expense_type: Opti
                         page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=1000),
                         db: Session = Depends(get_db), uid: int = Depends(get_uid)):
     q = db.query(Expense).filter(Expense.is_deleted == 0)
+    me = db.query(User).filter(User.id == uid).first()
+    if me:
+        ids = scope_user_ids(db, me)
+        if ids is not None:
+            q = q.filter(Expense.created_by.in_(ids))
     if keyword:
         q = q.filter(Expense.title.contains(keyword) | Expense.expense_no.contains(keyword))
     if expense_type:

@@ -15,6 +15,9 @@ from app.core.security import decode_token, oauth2_scheme
 from app.models.case import Case, CaseNote, FieldDef
 from app.models.operation_log import OperationLog
 from app.models.user import User
+from app.models.customer import Customer
+from app.models.service import Service
+from app.api.common import scope_user_ids
 
 router = APIRouter()
 
@@ -82,6 +85,15 @@ async def list_cases(
 ):
     """案件列表（分页）"""
     query = db.query(Case).filter(Case.is_deleted == 0)
+    me = db.query(User).filter(User.id == current_user_id).first()
+    if me:
+        ids = scope_user_ids(db, me)
+        if ids is not None:
+            cust_ids = db.query(Customer.id).filter(Customer.owner_id.in_(ids))
+            svc_ids = db.query(Service.id).filter(Service.owner_id.in_(ids))
+            query = query.filter(or_(Case.customer_id.in_(cust_ids),
+                                     Case.service_id.in_(svc_ids),
+                                     Case.created_by.in_(ids)))
     if source_sheet:
         query = query.filter(Case.source_sheet == source_sheet)
     if keyword:

@@ -13,6 +13,7 @@ from app.core.security import oauth2_scheme, decode_token
 from app.models.service import Service, ServiceTemplate, ServiceStage
 from app.models.customer import Customer
 from app.models.user import User
+from app.api.common import apply_data_scope
 from app.schemas import (
     ServiceCreate, ServiceUpdate, ServiceResponse, ServiceListResponse,
     ServiceTemplateCreate, ServiceTemplateResponse,
@@ -47,6 +48,9 @@ async def get_services(
 ):
     """获取服务列表"""
     query = db.query(Service).filter(Service.is_deleted == 0)
+    me = db.query(User).filter(User.id == current_user_id).first()
+    if me:
+        query = apply_data_scope(query, Service, me)
     
     # 应用筛选条件
     if keyword:

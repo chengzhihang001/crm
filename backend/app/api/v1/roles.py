@@ -43,7 +43,9 @@ async def get_roles(
         items.append({
             "id": role.id,
             "name": role.name,
+            "code": role.code,
             "description": role.description,
+            "data_scope": role.data_scope,
             "created_at": role.created_at
         })
     
@@ -77,10 +79,23 @@ async def create_role(
             detail="角色名称已存在"
         )
     
+    code = (getattr(data, 'code', None) or '').strip()
+    if code:
+        if db.query(Role).filter(Role.code == code, Role.is_deleted == 0).first():
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="角色编码已存在")
+    else:
+        code = 'role_%s' % int(datetime.now().timestamp() * 1000)
+        while db.query(Role).filter(Role.code == code, Role.is_deleted == 0).first():
+            code = 'role_%s' % int(datetime.now().timestamp() * 1000)
+    scope = getattr(data, 'data_scope', 'self') or 'self'
+    if scope not in ('self', 'dept', 'all'):
+        scope = 'self'
     role = Role(
         name=data.name,
+        code=code,
         description=data.description,
-        created_by=current_user_id
+        data_scope=scope,
+        permissions=[],
     )
     
     db.add(role)
@@ -93,6 +108,8 @@ async def create_role(
         "data": {
             "id": role.id,
             "name": role.name,
+            "code": role.code,
+            "data_scope": role.data_scope,
             "created_at": role.created_at
         }
     }
@@ -119,7 +136,9 @@ async def get_role(
         "data": {
             "id": role.id,
             "name": role.name,
+            "code": role.code,
             "description": role.description,
+            "data_scope": role.data_scope,
             "created_at": role.created_at
         }
     }
@@ -153,6 +172,9 @@ async def update_role(
     
     if data.description is not None:
         role.description = data.description
+    scope = getattr(data, 'data_scope', None)
+    if scope in ('self', 'dept', 'all'):
+        role.data_scope = scope
     
     role.updated_at = datetime.now()
     db.commit()
@@ -164,6 +186,7 @@ async def update_role(
         "data": {
             "id": role.id,
             "name": role.name,
+            "data_scope": role.data_scope,
             "updated_at": role.updated_at
         }
     }

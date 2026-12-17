@@ -26,6 +26,7 @@ try:
             name='超级管理员',
             code='super_admin',
             description='系统超级管理员，拥有所有权限',
+            data_scope='all',
             status=1
         )
         db.add(admin_role)
@@ -56,7 +57,10 @@ try:
         sales_role = Role(
             name='销售专员',
             code='sales',
-            description='销售人员，负责客户跟进',
+            description='销售人员，负责客户跟进（本人数据范围）',
+            data_scope='self',
+            permissions=['customer:*', 'service:*', 'case:*', 'opportunity:*',
+                         'payment:*', 'approval:*', 'notification:*', 'referral:*', 'import:*'],
             status=1
         )
         db.add(sales_role)

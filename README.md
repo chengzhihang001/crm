@@ -86,3 +86,13 @@ python test_api.py                   # 旧接口回归
 python scripts/ui_smoke.py           # Playwright 全页面冒烟（需前后端已启动）
 python scripts/ui_interact_smoke.py  # Playwright 关键弹窗/页签交互冒烟
 ```
+
+### 鉴权与权限（2026-12-17 补齐）
+
+- **认证**：JWT 登录（access/refresh 双令牌）、密码 bcrypt、禁用用户拦截、`/auth/me` 返回角色与权限点（`permissions`：超级管理员为 `null` 表示不受限，其余为权限点数组）、修改密码。
+- **接口级权限**：全部业务路由挂 `perm_guard(module)`：`GET → module:view`，写操作 `→ module:write`；模块：`customer / case / service / opportunity / payment / finance / approval / referral / import / notification / report / basedata / system_user / system_role / system_log / system_backup / system_field`。支持 `module:*`、`*` 通配。`/basedata/options` 与 `/reports/dashboard`、字段定义查看对所有登录用户开放（页面下拉与首页统计按数据范围返回）。
+- **默认拒绝**：非超级管理员按角色权限点并集放行；角色未配置权限点 = 无任何权限；权限修改实时生效。
+- **数据范围**：`apply_data_scope` / `scope_user_ids` 按 `roles.data_scope`（`self / dept / all`）过滤：客户与公海、案件、服务单、销售机会、收款（对账金额同口径）、对外付款/费用、首页看板统计。
+- **角色与用户管理**：角色支持编码（留空自动生成）、数据范围、权限点树（按模块查看/管理）；用户支持多角色、所属部门、账号类型（员工/介绍人）、关联合作方、企微 UserID；`system_field` 写接口仍仅管理员。
+- **前端**：菜单按 `can()` 权限点裁剪；路由守卫校验 token + 拉取用户 + `meta.perm` 越权跳回首页并提示；介绍人账号仅可进介绍人门户；新增个人中心、修改密码弹窗；下拉用户选项改用 `/basedata/options` 避免越权请求。
+- **自测**：`backend/test_authz.py`（55 项，权限/数据范围/角色用户授权闭环）、`backend/scripts/ui_authz_smoke.py`（角色权限弹窗、用户授权弹窗、个人中心、改密、销售菜单裁剪、越权路由拦截、授权页面零报错）。

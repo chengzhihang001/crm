@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 
 const routes = [
@@ -23,139 +24,139 @@ const routes = [
         path: 'cases',
         name: 'CaseList',
         component: () => import('@/views/cases/CaseList.vue'),
-        meta: { title: '案件进度', icon: 'List' }
+        meta: { title: '案件进度', perm: 'case:view', icon: 'List' }
       },
       {
         path: 'cases/:id',
         name: 'CaseDetail',
         component: () => import('@/views/cases/CaseDetail.vue'),
-        meta: { title: '案件详情', hidden: true }
+        meta: { title: '案件详情', perm: 'case:view', hidden: true }
       },
       {
         path: 'customers',
         name: 'CustomerList',
         component: () => import('@/views/customers/CustomerList.vue'),
-        meta: { title: '客户管理', icon: 'UserFilled' }
+        meta: { title: '客户管理', perm: 'customer:view', icon: 'UserFilled' }
       },
       {
         path: 'customers/:id',
         name: 'CustomerDetail',
         component: () => import('@/views/customers/CustomerDetail.vue'),
-        meta: { title: '客户详情', hidden: true }
+        meta: { title: '客户详情', perm: 'customer:view', hidden: true }
       },
       {
         path: 'customer-pool',
         name: 'CustomerPool',
         component: () => import('@/views/customers/CustomerPool.vue'),
-        meta: { title: '客户公海池', icon: 'UserFilled' }
+        meta: { title: '客户公海池', perm: 'customer:view', icon: 'UserFilled' }
       },
       {
         path: 'pool-transfers',
         name: 'TransferList',
         component: () => import('@/views/customers/TransferList.vue'),
-        meta: { title: '可划转名单', icon: 'Switch' }
+        meta: { title: '可划转名单', perm: 'customer:view', icon: 'Switch' }
       },
       {
         path: 'basedata',
         name: 'BaseData',
         component: () => import('@/views/basedata/BaseData.vue'),
-        meta: { title: '基础数据', icon: 'Collection' }
+        meta: { title: '基础数据', perm: 'basedata:view', icon: 'Collection' }
       },
       {
         path: 'services',
         name: 'ServiceList',
         component: () => import('@/views/services/ServiceList.vue'),
-        meta: { title: '服务管理', icon: 'Service' }
+        meta: { title: '服务管理', perm: 'service:view', icon: 'Service' }
       },
       {
         path: 'services/:id',
         name: 'ServiceDetail',
         component: () => import('@/views/services/ServiceDetail.vue'),
-        meta: { title: '服务单详情', hidden: true }
+        meta: { title: '服务单详情', perm: 'service:view', hidden: true }
       },
       {
         path: 'opportunities',
         name: 'OpportunityList',
         component: () => import('@/views/opportunities/OpportunityList.vue'),
-        meta: { title: '销售机会', icon: 'TrendCharts' }
+        meta: { title: '销售机会', perm: 'opportunity:view', icon: 'TrendCharts' }
       },
       {
         path: 'payments',
         name: 'PaymentList',
         component: () => import('@/views/payments/PaymentCenter.vue'),
-        meta: { title: '收款管理', icon: 'Money' }
+        meta: { title: '收款管理', perm: 'payment:view', icon: 'Money' }
       },
       {
         path: 'finance',
         name: 'FinanceCenter',
         component: () => import('@/views/finance/FinanceCenter.vue'),
-        meta: { title: '财务管理', icon: 'Wallet' }
+        meta: { title: '财务管理', perm: 'finance:view', icon: 'Wallet' }
       },
       {
         path: 'approvals',
         name: 'ApprovalCenter',
         component: () => import('@/views/approvals/ApprovalCenter.vue'),
-        meta: { title: '审批中心', icon: 'Stamp' }
+        meta: { title: '审批中心', perm: 'approval:view', icon: 'Stamp' }
       },
       {
         path: 'referrals',
         name: 'ReferralCenter',
         component: () => import('@/views/referrals/ReferralCenter.vue'),
-        meta: { title: '介绍人与提成', icon: 'Share' }
+        meta: { title: '介绍人与提成', perm: 'referral:view', icon: 'Share' }
       },
       {
         path: 'imports',
         name: 'ImportCenter',
         component: () => import('@/views/imports/ImportCenter.vue'),
-        meta: { title: '导入中心', icon: 'Upload' }
+        meta: { title: '导入中心', perm: 'import:view', icon: 'Upload' }
       },
       {
         path: 'notifications',
         name: 'NotificationCenter',
         component: () => import('@/views/notifications/NotificationCenter.vue'),
-        meta: { title: '通知与待办', icon: 'Bell' }
+        meta: { title: '通知与待办', perm: 'notification:view', icon: 'Bell' }
       },
       {
         path: 'reports',
         name: 'ReportDashboard',
         component: () => import('@/views/reports/ReportDashboard.vue'),
-        meta: { title: '报表统计', icon: 'DataLine' }
+        meta: { title: '报表统计', perm: 'report:view', icon: 'DataLine' }
       },
       {
         path: 'sales/performance',
         name: 'PerformanceDashboard',
         component: () => import('@/views/sales/PerformanceDashboard.vue'),
-        meta: { title: '业绩统计', icon: 'TrendCharts' }
+        meta: { title: '业绩统计', perm: 'report:view', icon: 'TrendCharts' }
       },
       {
         path: 'system/users',
         name: 'UserList',
         component: () => import('@/views/system/UserList.vue'),
-        meta: { title: '用户管理', icon: 'User' }
+        meta: { title: '用户管理', perm: 'system_user:view', icon: 'User' }
       },
       {
         path: 'system/roles',
         name: 'RoleList',
         component: () => import('@/views/system/RoleList.vue'),
-        meta: { title: '角色管理', icon: 'Key' }
+        meta: { title: '角色管理', perm: 'system_role:view', icon: 'Key' }
       },
       {
         path: 'system/logs',
         name: 'OperationLog',
         component: () => import('@/views/system/OperationLog.vue'),
-        meta: { title: '操作日志', icon: 'Document' }
+        meta: { title: '操作日志', perm: 'system_log:view', icon: 'Document' }
       },
       {
         path: 'system/backups',
         name: 'BackupList',
         component: () => import('@/views/system/BackupList.vue'),
-        meta: { title: '数据备份', icon: 'Download' }
+        meta: { title: '数据备份', perm: 'system_backup:view', icon: 'Download' }
       },
       {
         path: 'system/field-defs',
         name: 'FieldDefs',
         component: () => import('@/views/system/FieldDefs.vue'),
-        meta: { title: '字段管理', icon: 'Grid' }
+        meta: { title: '字段管理', perm: 'system_field:view', icon: 'Grid' }
       }
     ]
   },
@@ -163,7 +164,7 @@ const routes = [
     path: '/referral-portal',
     name: 'ReferralPortal',
     component: () => import('@/views/referrals/ReferralPortal.vue'),
-    meta: { title: '介绍人门户' }
+    meta: { title: '介绍人门户', perm: 'referral:view' }
   },
   {
     path: '/:pathMatch(.*)*',
@@ -177,17 +178,42 @@ const router = createRouter({
   routes
 })
 
-// 路由守卫
-router.beforeEach((to, from, next) => {
+// 路由守卫：登录校验 + 权限校验 + 介绍人账号分流
+router.beforeEach(async (to, from, next) => {
   const userStore = useUserStore()
-  
+
   if (to.meta.public) {
-    next()
-  } else if (!userStore.token) {
-    next('/login')
-  } else {
-    next()
+    return next()
   }
+  if (!userStore.token) {
+    return next('/login')
+  }
+  // 刷新后先拉取当前用户（含角色与权限点）
+  if (!userStore.userInfo) {
+    try {
+      await userStore.fetchUserInfo()
+    } catch (e) {
+      userStore.logout()
+      return next('/login')
+    }
+  }
+  const info = userStore.userInfo || {}
+
+  // 介绍人账号只能进入介绍人门户
+  if (info.user_type === 'referrer') {
+    if (to.path === '/referral-portal') return next()
+    return next('/referral-portal')
+  }
+
+  const need = to.meta?.perm
+  if (need && !userStore.can(need)) {
+    if (to.path !== '/dashboard') {
+      ElMessage.warning('无权限访问该页面')
+      return next('/dashboard')
+    }
+    return next()
+  }
+  next()
 })
 
 export default router

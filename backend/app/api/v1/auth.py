@@ -17,6 +17,7 @@ from app.core.security import (
     oauth2_scheme
 )
 from app.models.user import User
+from app.api.common import effective_permissions
 from app.schemas import LoginRequest, LoginResponse, RefreshTokenRequest, ChangePasswordRequest
 
 router = APIRouter()
@@ -161,6 +162,8 @@ async def get_current_user_info(
             "wecom_userid": user.wecom_userid,
             "roles": [{"id": r.id, "name": r.name, "code": r.code, "data_scope": r.data_scope}
                       for r in role_list],
+            # 权限点列表；None 表示超级管理员不受限，[] 表示未分配任何权限
+            "permissions": effective_permissions(user),
         }
     }
 

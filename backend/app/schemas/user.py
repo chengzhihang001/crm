@@ -22,6 +22,11 @@ class UserBase(BaseModel):
 class UserCreate(UserBase):
     """创建用户"""
     password: str = Field(..., description="密码", min_length=6)
+    role_ids: Optional[List[int]] = Field(None, description="角色ID列表")
+    dept_id: Optional[int] = Field(None, description="部门ID")
+    user_type: Optional[str] = Field("staff", description="账号类型：staff/referrer")
+    partner_id: Optional[int] = Field(None, description="介绍人关联合作方ID")
+    wecom_userid: Optional[str] = Field(None, description="企业微信UserID")
 
 
 class UserUpdate(BaseModel):
@@ -33,6 +38,11 @@ class UserUpdate(BaseModel):
     position: Optional[str] = Field(None, description="职位")
     avatar: Optional[str] = Field(None, description="头像URL")
     status: Optional[int] = Field(None, description="状态")
+    role_ids: Optional[List[int]] = Field(None, description="角色ID列表")
+    dept_id: Optional[int] = Field(None, description="部门ID")
+    user_type: Optional[str] = Field(None, description="账号类型：staff/referrer")
+    partner_id: Optional[int] = Field(None, description="介绍人关联合作方ID")
+    wecom_userid: Optional[str] = Field(None, description="企业微信UserID")
 
 
 class UserResponse(UserBase):

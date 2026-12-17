@@ -198,7 +198,7 @@ import { ref, reactive, onMounted, nextTick } from 'vue'
 import * as echarts from 'echarts'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getSalesTargets, createSalesTarget, updateSalesTarget, deleteSalesTarget, getSalesRanking, getPerformanceTrend } from '@/api/salesTarget'
-import { getUserList } from '@/api/user'
+import { basedataApi } from '@/api/crud'
 
 // 统计数据
 const summary = reactive({
@@ -297,10 +297,11 @@ const fetchTargets = async () => {
 // 获取用户列表
 const fetchUsers = async () => {
   try {
-    const res = await getUserList({ page_size: 1000 })
-    userList.value = res.items
-    if (res.items.length > 0 && !trendUserId.value) {
-      trendUserId.value = res.items[0].id
+    const opt = await basedataApi.options()
+    const list = opt.users || []
+    userList.value = list
+    if (list.length > 0 && !trendUserId.value) {
+      trendUserId.value = list[0].id
       fetchTrend()
     }
   } catch (error) {

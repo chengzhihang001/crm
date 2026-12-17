@@ -12,6 +12,7 @@ from app.core.security import oauth2_scheme, decode_token
 from app.models.opportunity import SalesOpportunity, Contract
 from app.models.customer import Customer
 from app.models.user import User
+from app.api.common import apply_data_scope
 from app.schemas import (
     SalesOpportunityCreate, SalesOpportunityUpdate, SalesOpportunityResponse,
     SalesOpportunityListResponse, UpdateStageRequest, SalesFunnelResponse,
@@ -48,6 +49,9 @@ async def get_opportunities(
 ):
     """获取销售机会列表"""
     query = db.query(SalesOpportunity).filter(SalesOpportunity.is_deleted == 0)
+    me = db.query(User).filter(User.id == current_user_id).first()
+    if me:
+        query = apply_data_scope(query, SalesOpportunity, me)
     
     # 应用筛选条件
     if keyword:

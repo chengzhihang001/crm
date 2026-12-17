@@ -213,7 +213,7 @@ import { ref, reactive, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getCustomerList, createCustomer, updateCustomer, deleteCustomer, transferCustomer, returnToPool } from '@/api/customer'
-import { getUserList } from '@/api/user'
+import { basedataApi } from '@/api/crud'
 
 // 搜索表单
 const searchForm = reactive({
@@ -291,8 +291,8 @@ const fetchData = async () => {
 // 获取用户列表
 const fetchUserList = async () => {
   try {
-    const res = await getUserList({ page_size: 100 })
-    userList.value = res.items
+    const opt = await basedataApi.options()
+    userList.value = opt.users || []
   } catch (error) {
     console.error(error)
   }

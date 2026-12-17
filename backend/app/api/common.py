@@ -134,31 +134,39 @@ def set_rule(db: Session, key: str, value, user_id=None):
 
 
 def role_permissions(user: User):
-    """返回权限点集合；None 表示不限制（超级管理员或角色未配置权限点）"""
+    """返回权限点集合；仅超级管理员返回 None（不限制），普通用户按角色权限点并集，无权限点视为无权限"""
     if user.is_superuser:
         return None
     roles = [r for r in (user.roles or []) if r.status == 1 and not r.is_deleted]
-    if not roles:
-        return None
     perms = set()
-    configured = False
     for r in roles:
         p = r.permissions
-        if p is None:
+        if not p:
             continue
-        configured = True
         if isinstance(p, str):
             perms.update([x.strip() for x in p.split(',') if x.strip()])
         elif isinstance(p, list):
-            perms.update([str(x) for x in p])
-    return perms if configured else None
+            perms.update([str(x).strip() for x in p if str(x).strip()])
+    return perms
+
+
+def effective_permissions(user: User):
+    """传给前端的权限点列表；None 表示超级管理员不受限"""
+    perms = role_permissions(user)
+    return None if perms is None else sorted(perms)
 
 
 def has_perm(user: User, code: str) -> bool:
     perms = role_permissions(user)
     if perms is None:
         return True
-    return code in perms or f"{code.split(':')[0]}:*" in perms or '*' in perms
+    if not code:
+        return True
+    if code in perms or '*' in perms:
+        return True
+    parts = code.split(':')
+    # 支持 module:* 与 module:action:* 两种通配
+    return f"{parts[0]}:*" in perms or (len(parts) > 2 and f"{parts[0]}:{parts[1]}:*" in perms)
 
 
 def require_perm(code: str):
@@ -170,31 +178,56 @@ def require_perm(code: str):
     return checker
 
 
-def apply_data_scope(query, model, user: User, owner_col: str = 'owner_id', dept_col: str = None):
-    """按角色数据范围过滤：all 全部 / dept 本部门 / self 本人。
-    超级管理员或有任一角色 data_scope=all 不限；未分配角色不限。"""
+def perm_guard(module: str, check_get: bool = True, allow_paths=()):
+    """路由级权限守卫：GET→module:view，写操作→module:write；check_get=False 时读接口只要求已登录；
+    allow_paths 中的路径后缀（如 "/reports/dashboard"）对任意已登录用户放行。"""
+    from fastapi import Request
+
+    def checker(request: Request, me: User = Depends(get_me)):
+        if request.method in ('GET', 'HEAD', 'OPTIONS'):
+            if any(request.url.path.endswith(p) for p in allow_paths):
+                return me
+            if not check_get:
+                return me
+            code = f"{module}:view"
+        else:
+            code = f"{module}:write"
+        if not has_perm(me, code):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=f"无权限：{code}")
+        return me
+    return checker
+
+
+def scope_user_ids(db: Session, user: User):
+    """数据范围可见的用户ID列表；None 表示不限（超管或任一角色 data_scope=all）"""
+    if user is None:
+        return []
     if user.is_superuser:
-        return query
+        return None
     roles = [r for r in (user.roles or []) if r.status == 1 and not r.is_deleted]
-    if not roles:
-        return query
-    scopes = {r.data_scope or 'self' for r in roles}
+    scopes = {(r.data_scope or 'self') for r in roles}
     if 'all' in scopes:
-        return query
-    owner_col_obj = getattr(model, owner_col, None)
-    cond = None
+        return None
     if 'dept' in scopes and user.dept_id:
-        sess = query.session
-        dept_user_ids = [r[0] for r in sess.query(User.id).filter(User.dept_id == user.dept_id).all()]
-        conds = []
-        if owner_col_obj is not None and dept_user_ids:
-            conds.append(owner_col_obj.in_(dept_user_ids))
-        if dept_col and hasattr(model, dept_col):
-            conds.append(getattr(model, dept_col) == user.dept_id)
-        if conds:
-            cond = or_(*conds)
-    if cond is None and owner_col_obj is not None:
-        cond = owner_col_obj == user.id
+        ids = [r[0] for r in db.query(User.id).filter(User.dept_id == user.dept_id).all()]
+        if user.id not in ids:
+            ids.append(user.id)
+        return ids
+    return [user.id]
+
+
+def apply_data_scope(query, model, user: User, owner_col: str = 'owner_id', dept_col: str = None):
+    """按角色数据范围过滤：all 全部 / dept 本部门 / self 本人（默认 self）。"""
+    ids = scope_user_ids(query.session, user)
+    if ids is None:
+        return query
+    owner_attr = getattr(model, owner_col, None)
+    cond = None
+    if owner_attr is not None:
+        cond = owner_attr.in_(ids)
+    if dept_col and hasattr(model, dept_col) and user.dept_id:
+        dept_cond = getattr(model, dept_col) == user.dept_id
+        cond = or_(cond, dept_cond) if cond is not None else dept_cond
     return query.filter(cond) if cond is not None else query
 
 

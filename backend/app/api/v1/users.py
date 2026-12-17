@@ -9,7 +9,7 @@ from datetime import datetime
 
 from app.core.database import get_db
 from app.core.security import oauth2_scheme, decode_token, get_password_hash
-from app.models.user import User
+from app.models.user import User, Role
 from app.schemas import (
     UserCreate, UserUpdate, UserResponse, UserListResponse,
     ResetPasswordRequest, UpdateStatusRequest
@@ -73,6 +73,11 @@ async def get_users(
             "avatar": user.avatar,
             "status": user.status,
             "is_superuser": user.is_superuser,
+            "dept_id": user.dept_id,
+            "user_type": user.user_type,
+            "partner_id": user.partner_id,
+            "wecom_userid": user.wecom_userid,
+            "roles": [{"id": r.id, "name": r.name} for r in (user.roles or []) if r.status == 1 and not r.is_deleted],
             "last_login_at": user.last_login_at,
             "created_at": user.created_at
         })
@@ -135,9 +140,15 @@ async def create_user(
         avatar=data.avatar,
         status=data.status,
         is_superuser=data.is_superuser,
+        dept_id=data.dept_id,
+        user_type=data.user_type or 'staff',
+        partner_id=data.partner_id,
+        wecom_userid=data.wecom_userid,
         created_by=current_user_id,
         updated_by=current_user_id
     )
+    if data.role_ids:
+        user.roles = db.query(Role).filter(Role.id.in_(data.role_ids), Role.is_deleted == 0).all()
     
     db.add(user)
     db.commit()
@@ -186,6 +197,12 @@ async def get_user(
             "avatar": user.avatar,
             "status": user.status,
             "is_superuser": user.is_superuser,
+            "dept_id": user.dept_id,
+            "user_type": user.user_type,
+            "partner_id": user.partner_id,
+            "wecom_userid": user.wecom_userid,
+            "role_ids": [r.id for r in (user.roles or [])],
+            "roles": [{"id": r.id, "name": r.name} for r in (user.roles or []) if r.status == 1 and not r.is_deleted],
             "last_login_at": user.last_login_at,
             "created_at": user.created_at,
             "updated_at": user.updated_at
@@ -214,10 +231,12 @@ async def update_user(
     
     # 更新字段
     update_data = data.model_dump(exclude_unset=True)
-    
+    role_ids = update_data.pop('role_ids', None)
     for field, value in update_data.items():
         if value is not None:
             setattr(user, field, value)
+    if role_ids is not None:
+        user.roles = db.query(Role).filter(Role.id.in_(role_ids), Role.is_deleted == 0).all()
     
     user.updated_by = current_user_id
     user.updated_at = datetime.now()

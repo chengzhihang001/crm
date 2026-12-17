@@ -34,7 +34,7 @@
           </el-menu-item>
         </div>
 
-        <div class="menu-section" v-if="!isReferrer">
+        <div class="menu-section" v-if="!isReferrer && showMain">
           <div class="menu-section-title">主菜单</div>
           <el-menu-item index="/dashboard">
             <div class="menu-item-content">
@@ -42,49 +42,49 @@
               <span>首页</span>
             </div>
           </el-menu-item>
-          <el-menu-item index="/cases">
+          <el-menu-item v-if="can('case:view')" index="/cases">
             <div class="menu-item-content">
               <el-icon class="menu-icon"><List /></el-icon>
               <span>案件进度</span>
             </div>
           </el-menu-item>
-          <el-menu-item index="/customers">
+          <el-menu-item v-if="can('customer:view')" index="/customers">
             <div class="menu-item-content">
               <el-icon class="menu-icon"><UserFilled /></el-icon>
               <span>客户管理</span>
             </div>
           </el-menu-item>
-          <el-menu-item index="/customer-pool">
+          <el-menu-item v-if="can('customer:view')" index="/customer-pool">
             <div class="menu-item-content">
               <el-icon class="menu-icon"><User /></el-icon>
               <span>客户公海池</span>
             </div>
           </el-menu-item>
-          <el-menu-item index="/pool-transfers">
+          <el-menu-item v-if="can('customer:view')" index="/pool-transfers">
             <div class="menu-item-content">
               <el-icon class="menu-icon"><Switch /></el-icon>
               <span>可划转名单</span>
             </div>
           </el-menu-item>
-          <el-menu-item index="/services">
+          <el-menu-item v-if="can('service:view')" index="/services">
             <div class="menu-item-content">
               <el-icon class="menu-icon"><Service /></el-icon>
               <span>服务管理</span>
             </div>
           </el-menu-item>
-          <el-menu-item index="/opportunities">
+          <el-menu-item v-if="can('opportunity:view')" index="/opportunities">
             <div class="menu-item-content">
               <el-icon class="menu-icon"><TrendCharts /></el-icon>
               <span>销售机会</span>
             </div>
           </el-menu-item>
-          <el-menu-item index="/payments">
+          <el-menu-item v-if="can('payment:view')" index="/payments">
             <div class="menu-item-content">
               <el-icon class="menu-icon"><Money /></el-icon>
               <span>收款管理</span>
             </div>
           </el-menu-item>
-          <el-menu-item index="/finance">
+          <el-menu-item v-if="can('finance:view')" index="/finance">
             <div class="menu-item-content">
               <el-icon class="menu-icon"><Wallet /></el-icon>
               <span>财务管理</span>
@@ -92,27 +92,27 @@
           </el-menu-item>
         </div>
 
-        <div class="menu-section" v-if="!isReferrer">
+        <div class="menu-section" v-if="!isReferrer && showFlow">
           <div class="menu-section-title">协作与流程</div>
-          <el-menu-item index="/approvals">
+          <el-menu-item v-if="can('approval:view')" index="/approvals">
             <div class="menu-item-content">
               <el-icon class="menu-icon"><Stamp /></el-icon>
               <span>审批中心</span>
             </div>
           </el-menu-item>
-          <el-menu-item index="/referrals">
+          <el-menu-item v-if="can('referral:view')" index="/referrals">
             <div class="menu-item-content">
               <el-icon class="menu-icon"><Share /></el-icon>
               <span>介绍人与提成</span>
             </div>
           </el-menu-item>
-          <el-menu-item index="/imports">
+          <el-menu-item v-if="can('import:view')" index="/imports">
             <div class="menu-item-content">
               <el-icon class="menu-icon"><Upload /></el-icon>
               <span>导入中心</span>
             </div>
           </el-menu-item>
-          <el-menu-item index="/notifications">
+          <el-menu-item v-if="can('notification:view')" index="/notifications">
             <div class="menu-item-content">
               <el-icon class="menu-icon"><Bell /></el-icon>
               <span>通知与待办</span>
@@ -120,15 +120,15 @@
           </el-menu-item>
         </div>
 
-        <div class="menu-section" v-if="!isReferrer">
+        <div class="menu-section" v-if="!isReferrer && showReport">
           <div class="menu-section-title">统计报表</div>
-          <el-menu-item index="/reports">
+          <el-menu-item v-if="can('report:view')" index="/reports">
             <div class="menu-item-content">
               <el-icon class="menu-icon"><DataLine /></el-icon>
               <span>报表统计</span>
             </div>
           </el-menu-item>
-          <el-menu-item index="/sales/performance">
+          <el-menu-item v-if="can('report:view')" index="/sales/performance">
             <div class="menu-item-content">
               <el-icon class="menu-icon"><TrendCharts /></el-icon>
               <span>业绩统计</span>
@@ -136,31 +136,31 @@
           </el-menu-item>
         </div>
         
-        <div class="menu-section" v-if="!isReferrer">
+        <div class="menu-section" v-if="!isReferrer && showSystem">
           <div class="menu-section-title">系统设置</div>
-          <el-sub-menu index="/system">
+          <el-sub-menu v-if="showSystem" index="/system">
             <template #title>
               <div class="menu-item-content">
                 <el-icon class="menu-icon"><Setting /></el-icon>
                 <span>系统管理</span>
               </div>
             </template>
-            <el-menu-item index="/system/users">
+            <el-menu-item v-if="can('system_user:view')" index="/system/users">
               <span>用户管理</span>
             </el-menu-item>
-            <el-menu-item index="/system/roles">
+            <el-menu-item v-if="can('system_role:view')" index="/system/roles">
               <span>角色管理</span>
             </el-menu-item>
-            <el-menu-item index="/system/logs">
+            <el-menu-item v-if="can('system_log:view')" index="/system/logs">
               <span>操作日志</span>
             </el-menu-item>
-            <el-menu-item index="/system/backups">
+            <el-menu-item v-if="can('system_backup:view')" index="/system/backups">
               <span>数据备份</span>
             </el-menu-item>
-            <el-menu-item index="/system/field-defs">
+            <el-menu-item v-if="can('system_field:view')" index="/system/field-defs">
               <span>字段管理</span>
             </el-menu-item>
-            <el-menu-item index="/basedata">
+            <el-menu-item v-if="can('basedata:view')" index="/basedata">
               <span>基础数据</span>
             </el-menu-item>
           </el-sub-menu>
@@ -175,7 +175,7 @@
           </div>
           <div class="user-info">
             <div class="user-name">{{ userStore.userInfo?.real_name || userStore.userInfo?.username }}</div>
-            <div class="user-role">系统管理员</div>
+            <div class="user-role">{{ roleText }}</div>
           </div>
         </div>
       </div>
@@ -198,10 +198,10 @@
                 <el-icon><Bell /></el-icon>
               </el-button>
             </el-badge>
-            <el-button circle class="action-button">
+            <el-button circle class="action-button" title="搜索客户" @click="router.push('/customers')">
               <el-icon><Search /></el-icon>
             </el-button>
-            <el-button circle class="action-button">
+            <el-button circle class="action-button" title="系统设置" @click="router.push(can('basedata:view') ? '/basedata' : '/notifications')">
               <el-icon><Setting /></el-icon>
             </el-button>
           </div>
@@ -239,6 +239,40 @@
       </el-main>
     </el-container>
   </el-container>
+
+  <!-- 个人中心 -->
+  <el-dialog v-model="profileVisible" title="个人中心" width="460px">
+    <el-descriptions :column="1" border>
+      <el-descriptions-item label="用户名">{{ userStore.userInfo?.username }}</el-descriptions-item>
+      <el-descriptions-item label="姓名">{{ userStore.userInfo?.real_name || '-' }}</el-descriptions-item>
+      <el-descriptions-item label="邮箱">{{ userStore.userInfo?.email || '-' }}</el-descriptions-item>
+      <el-descriptions-item label="手机">{{ userStore.userInfo?.phone || '-' }}</el-descriptions-item>
+      <el-descriptions-item label="角色">{{ roleText }}</el-descriptions-item>
+      <el-descriptions-item label="账号类型">{{ isReferrer ? '介绍人' : '员工' }}</el-descriptions-item>
+    </el-descriptions>
+    <template #footer>
+      <el-button @click="profileVisible = false">关闭</el-button>
+    </template>
+  </el-dialog>
+
+  <!-- 修改密码 -->
+  <el-dialog v-model="pwdVisible" title="修改密码" width="420px">
+    <el-form label-width="80px">
+      <el-form-item label="旧密码">
+        <el-input v-model="pwdForm.old_password" type="password" show-password placeholder="请输入旧密码" />
+      </el-form-item>
+      <el-form-item label="新密码">
+        <el-input v-model="pwdForm.new_password" type="password" show-password placeholder="至少 6 位" />
+      </el-form-item>
+      <el-form-item label="确认密码">
+        <el-input v-model="pwdForm.confirm" type="password" show-password placeholder="再次输入新密码" />
+      </el-form-item>
+    </el-form>
+    <template #footer>
+      <el-button @click="pwdVisible = false">取消</el-button>
+      <el-button type="primary" :loading="pwdLoading" @click="submitPassword">确定</el-button>
+    </template>
+  </el-dialog>
 </template>
 
 <script setup>
@@ -248,6 +282,7 @@ import { ElMessage } from 'element-plus'
 import { Menu } from '@element-plus/icons-vue'
 import { useUserStore } from '@/stores/user'
 import { notifyApi } from '@/api/crud'
+import { changePassword } from '@/api/auth'
 
 const router = useRouter()
 const route = useRoute()
@@ -255,6 +290,24 @@ const userStore = useUserStore()
 const sidebarShow = ref(false)
 const unreadCount = ref(0)
 const isReferrer = computed(() => userStore.userInfo?.user_type === 'referrer')
+const can = (code) => userStore.can(code)
+const roleText = computed(() => {
+  const names = (userStore.userInfo?.roles || []).map(r => r.name).filter(Boolean)
+  if (names.length) return names.join(' / ')
+  if (userStore.userInfo?.is_superuser) return '超级管理员'
+  return isReferrer.value ? '介绍人' : '普通用户'
+})
+const showMain = computed(() => can('case:view') || can('customer:view') || can('service:view') ||
+  can('opportunity:view') || can('payment:view') || can('finance:view'))
+const showFlow = computed(() => can('approval:view') || can('referral:view') || can('import:view') || can('notification:view'))
+const showReport = computed(() => can('report:view'))
+const showSystem = computed(() => can('system_user:view') || can('system_role:view') || can('system_log:view') ||
+  can('system_backup:view') || can('system_field:view') || can('basedata:view'))
+
+const profileVisible = ref(false)
+const pwdVisible = ref(false)
+const pwdLoading = ref(false)
+const pwdForm = ref({ old_password: '', new_password: '', confirm: '' })
 
 onMounted(async () => {
   if (!userStore.userInfo) {
@@ -277,11 +330,31 @@ const handleCommand = (command) => {
       router.push('/login')
       break
     case 'profile':
-      ElMessage.info('个人中心功能开发中')
+      profileVisible.value = true
       break
     case 'password':
-      ElMessage.info('修改密码功能开发中')
+      pwdForm.value = { old_password: '', new_password: '', confirm: '' }
+      pwdVisible.value = true
       break
+  }
+}
+
+const submitPassword = async () => {
+  const f = pwdForm.value
+  if (!f.old_password) return ElMessage.warning('请输入旧密码')
+  if (!f.new_password || f.new_password.length < 6) return ElMessage.warning('新密码至少 6 位')
+  if (f.new_password !== f.confirm) return ElMessage.warning('两次输入的新密码不一致')
+  pwdLoading.value = true
+  try {
+    await changePassword({ old_password: f.old_password, new_password: f.new_password })
+    ElMessage.success('密码修改成功，请重新登录')
+    pwdVisible.value = false
+    userStore.logout()
+    router.push('/login')
+  } catch (e) {
+    ElMessage.error(e?.message || '修改失败')
+  } finally {
+    pwdLoading.value = false
   }
 }
 </script>

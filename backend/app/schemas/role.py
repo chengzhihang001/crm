@@ -14,13 +14,15 @@ class RoleBase(BaseModel):
 
 class RoleCreate(RoleBase):
     """创建角色"""
-    pass
+    code: Optional[str] = Field(None, description="角色编码（留空自动生成）")
+    data_scope: Optional[str] = Field('self', description="数据范围：self/dept/all")
 
 
 class RoleUpdate(BaseModel):
     """更新角色"""
     name: Optional[str] = Field(None, description="角色名称", max_length=50)
     description: Optional[str] = Field(None, description="角色描述", max_length=200)
+    data_scope: Optional[str] = Field(None, description="数据范围：self/dept/all")
 
 
 class RoleResponse(RoleBase):

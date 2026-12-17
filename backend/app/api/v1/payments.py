@@ -13,6 +13,7 @@ from app.models.payment import Payment, PaymentPlan, PaymentReminder
 from app.models.customer import Customer
 from app.models.opportunity import Contract
 from app.models.user import User
+from app.api.common import scope_user_ids
 from app.schemas import (
     PaymentCreate, PaymentUpdate, PaymentResponse, PaymentListResponse,
     ReconcileRequest, PaymentFilterParams,
@@ -50,6 +51,12 @@ async def get_payments(
 ):
     """获取收款列表"""
     query = db.query(Payment).filter(Payment.is_deleted == 0)
+    me = db.query(User).filter(User.id == current_user_id).first()
+    if me:
+        ids = scope_user_ids(db, me)
+        if ids is not None:
+            cust_ids = db.query(Customer.id).filter(Customer.owner_id.in_(ids))
+            query = query.filter(or_(Payment.customer_id.in_(cust_ids), Payment.created_by.in_(ids)))
     
     # 应用筛选条件
     if keyword:
@@ -75,20 +82,11 @@ async def get_payments(
     # 统计总数
     total = query.count()
     
-    # 统计金额
-    total_amount = db.query(func.sum(Payment.amount)).filter(
-        Payment.is_deleted == 0
-    ).scalar() or 0
-    
-    confirmed_amount = db.query(func.sum(Payment.amount)).filter(
-        Payment.is_deleted == 0,
-        Payment.reconciliation_status == "confirmed"
-    ).scalar() or 0
-    
-    pending_amount = db.query(func.sum(Payment.amount)).filter(
-        Payment.is_deleted == 0,
-        Payment.reconciliation_status == "pending"
-    ).scalar() or 0
+    # 统计金额（与列表同口径，按筛选条件与数据范围）
+    rows_amt = query.with_entities(Payment.amount, Payment.reconciliation_status).all()
+    total_amount = sum((r[0] or 0) for r in rows_amt)
+    confirmed_amount = sum((r[0] or 0) for r in rows_amt if r[1] == "confirmed")
+    pending_amount = sum((r[0] or 0) for r in rows_amt if r[1] == "pending")
     
     # 分页
     payments = query.order_by(Payment.created_at.desc()).offset((page - 1) * page_size).limit(page_size).all()

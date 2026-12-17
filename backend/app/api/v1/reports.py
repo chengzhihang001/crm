@@ -13,6 +13,7 @@ from app.models.customer import Customer
 from app.models.service import Service
 from app.models.opportunity import SalesOpportunity
 from app.models.user import User
+from app.api.common import apply_data_scope
 
 router = APIRouter()
 
@@ -33,80 +34,90 @@ async def get_dashboard(
     db: Session = Depends(get_db),
     current_user_id: int = Depends(get_current_user_id)
 ):
-    """获取Dashboard数据"""
+    """获取Dashboard数据（按当前用户数据范围统计）"""
     today = date.today()
     month_start = today.replace(day=1)
-    
+    me = db.query(User).filter(User.id == current_user_id).first()
+
+    def cq(q):
+        return apply_data_scope(q, Customer, me) if me else q
+
+    def sq(q):
+        return apply_data_scope(q, Service, me) if me else q
+
+    def oq(q):
+        return apply_data_scope(q, SalesOpportunity, me) if me else q
+
     # 客户统计
-    total_customers = db.query(func.count(Customer.id)).filter(Customer.is_deleted == 0).scalar()
-    new_customers_today = db.query(func.count(Customer.id)).filter(
+    total_customers = cq(db.query(func.count(Customer.id)).filter(Customer.is_deleted == 0)).scalar()
+    new_customers_today = cq(db.query(func.count(Customer.id)).filter(
         Customer.is_deleted == 0,
         func.date(Customer.created_at) == today
-    ).scalar()
-    new_customers_month = db.query(func.count(Customer.id)).filter(
+    )).scalar()
+    new_customers_month = cq(db.query(func.count(Customer.id)).filter(
         Customer.is_deleted == 0,
         Customer.created_at >= month_start
-    ).scalar()
-    
+    )).scalar()
+
     # 服务统计
-    total_services = db.query(func.count(Service.id)).filter(Service.is_deleted == 0).scalar()
-    processing_services = db.query(func.count(Service.id)).filter(
+    total_services = sq(db.query(func.count(Service.id)).filter(Service.is_deleted == 0)).scalar()
+    processing_services = sq(db.query(func.count(Service.id)).filter(
         Service.is_deleted == 0,
         Service.status == "processing"
-    ).scalar()
-    completed_services_month = db.query(func.count(Service.id)).filter(
+    )).scalar()
+    completed_services_month = sq(db.query(func.count(Service.id)).filter(
         Service.is_deleted == 0,
         Service.status == "completed",
         Service.updated_at >= month_start
-    ).scalar()
-    
+    )).scalar()
+
     # 销售机会统计
-    total_opportunities = db.query(func.count(SalesOpportunity.id)).filter(
+    total_opportunities = oq(db.query(func.count(SalesOpportunity.id)).filter(
         SalesOpportunity.is_deleted == 0
-    ).scalar()
-    opportunities_amount = db.query(func.sum(SalesOpportunity.expected_amount)).filter(
+    )).scalar()
+    opportunities_amount = oq(db.query(func.sum(SalesOpportunity.expected_amount)).filter(
         SalesOpportunity.is_deleted == 0
-    ).scalar() or 0
-    
-    closed_amount_month = db.query(func.sum(SalesOpportunity.actual_amount)).filter(
+    )).scalar() or 0
+
+    closed_amount_month = oq(db.query(func.sum(SalesOpportunity.actual_amount)).filter(
         SalesOpportunity.is_deleted == 0,
         SalesOpportunity.stage == "closed_won",
         SalesOpportunity.actual_close_date >= month_start
-    ).scalar() or 0
-    
+    )).scalar() or 0
+
     # 客户等级分布
-    customer_levels = db.query(
+    customer_levels = cq(db.query(
         Customer.level,
         func.count(Customer.id)
-    ).filter(Customer.is_deleted == 0).group_by(Customer.level).all()
-    
+    ).filter(Customer.is_deleted == 0)).group_by(Customer.level).all()
+
     customer_level_distribution = [
         {"level": level, "count": count} for level, count in customer_levels
     ]
-    
+
     # 客户状态分布
-    customer_statuses = db.query(
+    customer_statuses = cq(db.query(
         Customer.status,
         func.count(Customer.id)
-    ).filter(Customer.is_deleted == 0).group_by(Customer.status).all()
-    
+    ).filter(Customer.is_deleted == 0)).group_by(Customer.status).all()
+
     customer_status_distribution = [
         {"status": status, "count": count} for status, count in customer_statuses
     ]
-    
+
     # 最近7天趋势
     trend_data = []
     for i in range(6, -1, -1):
         trend_date = today - timedelta(days=i)
-        count = db.query(func.count(Customer.id)).filter(
+        count = cq(db.query(func.count(Customer.id)).filter(
             Customer.is_deleted == 0,
             func.date(Customer.created_at) == trend_date
-        ).scalar()
+        )).scalar()
         trend_data.append({
             "date": trend_date.strftime("%Y-%m-%d"),
             "count": count
         })
-    
+
     return {
         "code": 200,
         "message": "查询成功",

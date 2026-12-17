@@ -35,6 +35,19 @@
         <el-table-column prop="real_name" label="真实姓名" width="100" />
         <el-table-column prop="email" label="邮箱" min-width="180" />
         <el-table-column prop="phone" label="手机号" width="120" />
+        <el-table-column label="角色" min-width="140">
+          <template #default="{ row }">
+            <el-tag v-for="r in (row.roles || [])" :key="r.id" size="small" style="margin-right: 4px">{{ r.name }}</el-tag>
+            <span v-if="!(row.roles || []).length">-</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="账号类型" width="90">
+          <template #default="{ row }">
+            <el-tag :type="row.user_type === 'referrer' ? 'success' : 'info'" size="small">
+              {{ row.user_type === 'referrer' ? '介绍人' : '员工' }}
+            </el-tag>
+          </template>
+        </el-table-column>
         <el-table-column prop="department" label="部门" width="120" />
         <el-table-column prop="position" label="职位" width="120" />
         <el-table-column prop="status" label="状态" width="80">
@@ -109,6 +122,30 @@
         <el-form-item label="职位">
           <el-input v-model="formData.position" placeholder="请输入职位" />
         </el-form-item>
+        <el-form-item label="角色">
+          <el-select v-model="formData.role_ids" multiple placeholder="选择角色（决定菜单与操作权限）" style="width: 100%">
+            <el-option v-for="r in roleOptions" :key="r.id" :label="r.name" :value="r.id" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="所属部门">
+          <el-select v-model="formData.dept_id" clearable placeholder="选择部门（用于数据范围）" style="width: 100%">
+            <el-option v-for="d in deptOptions" :key="d.id" :label="d.name" :value="d.id" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="账号类型">
+          <el-radio-group v-model="formData.user_type">
+            <el-radio label="staff">员工</el-radio>
+            <el-radio label="referrer">介绍人</el-radio>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item v-if="formData.user_type === 'referrer'" label="关联介绍人">
+          <el-select v-model="formData.partner_id" clearable filterable placeholder="选择合作方" style="width: 100%">
+            <el-option v-for="p in partnerOptions" :key="p.id" :label="p.name" :value="p.id" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="企微 UserID">
+          <el-input v-model="formData.wecom_userid" placeholder="企业微信 UserID（可选）" />
+        </el-form-item>
         <el-form-item label="状态">
           <el-radio-group v-model="formData.status">
             <el-radio :label="1">启用</el-radio>
@@ -147,6 +184,12 @@
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getUserList, createUser, updateUser, deleteUser, resetPassword, updateUserStatus } from '@/api/user'
+import { getRoleList } from '@/api/role'
+import { basedataApi } from '@/api/crud'
+
+const roleOptions = ref([])
+const deptOptions = ref([])
+const partnerOptions = ref([])
 
 // 搜索表单
 const searchForm = reactive({
@@ -177,7 +220,12 @@ const formData = reactive({
   department: '',
   position: '',
   status: 1,
-  is_superuser: 0
+  is_superuser: 0,
+  role_ids: [],
+  dept_id: null,
+  user_type: 'staff',
+  partner_id: null,
+  wecom_userid: ''
 })
 const formRules = {
   username: [{ required: true, message: '请输入用户名', trigger: 'blur' }],
@@ -245,6 +293,11 @@ const handleAdd = () => {
   formData.position = ''
   formData.status = 1
   formData.is_superuser = 0
+  formData.role_ids = []
+  formData.dept_id = null
+  formData.user_type = 'staff'
+  formData.partner_id = null
+  formData.wecom_userid = ''
   console.log('重置后的 formData:', formData)
   dialogVisible.value = true
 }
@@ -253,6 +306,8 @@ const handleAdd = () => {
 const handleEdit = (row) => {
   dialogTitle.value = '编辑用户'
   Object.assign(formData, row)
+  formData.role_ids = (row.roles || []).map(r => r.id)
+  formData.user_type = row.user_type || 'staff'
   dialogVisible.value = true
 }
 
@@ -359,8 +414,15 @@ const formatDate = (date) => {
   return new Date(date).toLocaleString('zh-CN')
 }
 
-onMounted(() => {
+onMounted(async () => {
   fetchData()
+  try {
+    const r = await getRoleList({ page_size: 999 })
+    roleOptions.value = r.items || []
+    const opt = await basedataApi.options()
+    deptOptions.value = opt.departments || []
+    partnerOptions.value = opt.partners || []
+  } catch (e) { /* 下拉选项加载失败不影响列表 */ }
 })
 </script>
 

@@ -10,6 +10,27 @@ export const useUserStore = defineStore('user', () => {
   
   // Getters
   const isLoggedIn = computed(() => !!token.value)
+  // 权限点列表：null 表示超级管理员不受限；[] 表示无任何权限
+  const permissions = computed(() => {
+    const info = userInfo.value
+    if (!info) return []
+    if (info.is_superuser) return null
+    return info.permissions === undefined ? [] : info.permissions
+  })
+  // 判断是否拥有某权限点；支持 module:* / * 通配
+  const can = (code) => {
+    const info = userInfo.value
+    if (!info) return false
+    if (info.is_superuser) return true
+    const ps = info.permissions
+    if (ps === null || ps === undefined) return false
+    if (!Array.isArray(ps)) return false
+    if (ps.includes('*') || ps.includes(code)) return true
+    const parts = String(code).split(':')
+    if (ps.includes(parts[0] + ':*')) return true
+    if (parts.length > 2 && ps.includes(parts[0] + ':' + parts[1] + ':*')) return true
+    return false
+  }
   
   // Actions
   const setToken = (newToken, newRefreshToken) => {
@@ -73,6 +94,8 @@ export const useUserStore = defineStore('user', () => {
     refreshToken,
     userInfo,
     isLoggedIn,
+    permissions,
+    can,
     setToken,
     clearToken,
     login,
