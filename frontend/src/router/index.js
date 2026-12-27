@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useUserStore } from '@/stores/user'
+import { isEmbedMode, setEmbedMode, parseEmbedHashToken } from '@/utils/embed'
 
 const routes = [
   {
@@ -190,14 +191,32 @@ const router = createRouter({
   routes
 })
 
-// 路由守卫：登录校验 + 权限校验 + 介绍人账号分流
+// 路由守卫：登录校验 + 权限校验 + 介绍人账号分流 + 工作台内嵌免登
 router.beforeEach(async (to, from, next) => {
   const userStore = useUserStore()
 
+  if (to.query.embed === '1') setEmbedMode(true)
+  const embed = isEmbedMode()
+
+  // 工作台内嵌免登：仅从当前路由 to.hash 读取令牌（不回退 window.location.hash，避免守卫重入死循环）
+  const embedTokens = parseEmbedHashToken(to.hash)
+  if (embedTokens) {
+    userStore.setToken(embedTokens.token, embedTokens.refreshToken)
+    userStore.userInfo = null
+    // 立即用原生 replaceState 抹掉浏览器地址栏 hash，确保下一次守卫执行前旧令牌已清除
+    const cleanUrl = window.location.pathname + window.location.search
+    window.history.replaceState(window.history.state, '', cleanUrl)
+    return next({ path: to.path, query: { ...to.query, embed: '1' }, hash: '', replace: true })
+  }
+
   if (to.meta.public) {
+    if (embed && to.path === '/login' && userStore.token) {
+      return next({ path: '/dashboard', query: { embed: '1' } })
+    }
     return next()
   }
   if (!userStore.token) {
+    if (embed) return next({ path: '/login', query: { embed: '1' } })
     return next('/login')
   }
   // 刷新后先拉取当前用户（含角色与权限点）
@@ -205,7 +224,8 @@ router.beforeEach(async (to, from, next) => {
     try {
       await userStore.fetchUserInfo()
     } catch (e) {
-      userStore.logout()
+      userStore.clearToken()
+      if (embed) return next({ path: '/login', query: { embed: '1' } })
       return next('/login')
     }
   }
@@ -217,15 +237,39 @@ router.beforeEach(async (to, from, next) => {
     return next('/referral-portal')
   }
 
+  // 内嵌模式下内部跳转自动携带 embed=1，保持隐藏 CRM 侧边栏的精简界面
+  if (embed && to.query.embed !== '1') {
+    return next({ path: to.path, query: { ...to.query, embed: '1' }, replace: true })
+  }
+
   const need = to.meta?.perm
   if (need && !userStore.can(need)) {
     if (to.path !== '/dashboard') {
       ElMessage.warning('无权限访问该页面')
-      return next('/dashboard')
+      return next({ path: '/dashboard', query: embed ? { embed: '1' } : {} })
     }
     return next()
   }
   next()
+})
+
+// 内嵌模式下向工作台父页面同步当前路由，供工具条“刷新/重登”后还原到同一页面
+router.afterEach((to) => {
+  if (isEmbedMode() && window.parent !== window) {
+    window.parent.postMessage({ type: 'crm-embed-route', path: to.fullPath }, '*')
+  }
+})
+
+// 接收工作台行联动跳转指令：仅响应本机工作台来源，跳转后回执供工作台确认
+window.addEventListener('message', (event) => {
+  const origin = event.origin || ''
+  if (!origin.startsWith('http://127.0.0.1:') && !origin.startsWith('http://localhost:')) return
+  const data = event.data || {}
+  if (data.type !== 'crm-embed-navigate' || typeof data.path !== 'string') return
+  const target = data.path.startsWith('/') && !data.path.startsWith('//') ? data.path : '/dashboard'
+  router.push(target).then(() => {
+    window.parent.postMessage({ type: 'crm-embed-nav-ack', path: target }, '*')
+  }).catch(() => {})
 })
 
 export default router

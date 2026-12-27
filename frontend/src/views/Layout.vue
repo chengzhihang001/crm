@@ -1,9 +1,9 @@
 <template>
   <el-container class="layout-container">
     <!-- 移动端遮罩 -->
-    <div v-if="sidebarShow" class="sidebar-mask" @click="sidebarShow = false"></div>
-    <!-- 侧边栏 -->
-    <el-aside width="200px" class="sidebar" :class="{ show: sidebarShow }">
+    <div v-if="sidebarShow && !isEmbed" class="sidebar-mask" @click="sidebarShow = false"></div>
+    <!-- 侧边栏（内嵌工作台时隐藏，避免与工作台导航重复） -->
+    <el-aside v-if="!isEmbed" width="200px" class="sidebar" :class="{ show: sidebarShow }">
       <div class="sidebar-header">
         <div class="logo-wrapper">
           <div class="logo-icon">
@@ -39,10 +39,6 @@
           <el-menu-item v-if="can('case:view')" index="/cases">
             <el-icon><List /></el-icon>
             <span>案件进度</span>
-          </el-menu-item>
-          <el-menu-item v-if="can('case:view')" index="/ledger">
-            <el-icon><Tickets /></el-icon>
-            <span>办案台账</span>
           </el-menu-item>
           <el-menu-item v-if="can('customer:view')" index="/customers">
             <el-icon><UserFilled /></el-icon>
@@ -106,15 +102,16 @@
 
     <!-- 主内容区 -->
     <el-container class="main-container">
-      <el-header class="header">
+      <el-header class="header" :class="{ 'embed-header': isEmbed }" :height="isEmbed ? '38px' : '56px'">
         <div class="header-left">
-          <el-button class="menu-toggle" circle :icon="Menu" @click="sidebarShow = !sidebarShow" />
+          <el-button v-if="isEmbed && route.path !== '/dashboard'" size="small" link @click="router.back()">返回</el-button>
+          <el-button v-if="!isEmbed" class="menu-toggle" circle :icon="Menu" @click="sidebarShow = !sidebarShow" />
           <el-breadcrumb separator="/">
             <el-breadcrumb-item :to="{ path: '/dashboard' }">首页</el-breadcrumb-item>
             <el-breadcrumb-item v-if="currentRouteName && route.path !== '/dashboard'">{{ currentRouteName }}</el-breadcrumb-item>
           </el-breadcrumb>
         </div>
-        <div class="header-right">
+        <div v-if="!isEmbed" class="header-right">
           <div class="header-actions">
             <el-tooltip content="通知与待办" placement="bottom">
               <el-badge :value="unreadCount" :hidden="!unreadCount" class="action-item">
@@ -161,7 +158,7 @@
         </div>
       </el-header>
 
-      <el-main class="main">
+      <el-main class="main" :class="{ 'embed-main': isEmbed }">
         <router-view />
       </el-main>
     </el-container>
@@ -217,6 +214,7 @@ const userStore = useUserStore()
 const sidebarShow = ref(false)
 const unreadCount = ref(0)
 const isReferrer = computed(() => userStore.userInfo?.user_type === 'referrer')
+const isEmbed = computed(() => route.query.embed === '1' || sessionStorage.getItem('crm_embed_mode') === '1')
 const can = (code) => userStore.can(code)
 const roleText = computed(() => {
   const names = (userStore.userInfo?.roles || []).map(r => r.name).filter(Boolean)
@@ -471,6 +469,20 @@ const submitPassword = async () => {
   padding: 20px;
   overflow-y: auto;
   overflow-x: hidden;
+}
+
+.embed-header {
+  padding: 0 14px !important;
+}
+
+.embed-header .header-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.embed-main {
+  padding: 10px !important;
 }
 
 @media (max-width: 1200px) {

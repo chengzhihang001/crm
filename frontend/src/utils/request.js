@@ -1,6 +1,7 @@
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
 import { useUserStore } from '@/stores/user'
+import { isEmbedMode } from '@/utils/embed'
 
 // 创建 axios 实例
 const request = axios.create({
@@ -83,7 +84,10 @@ request.interceptors.response.use(
       }
       // 刷新失败或属于认证接口：仅清理本地登录态，避免再次调用登出接口造成循环请求
       userStore.clearToken()
-      if (window.location.pathname !== '/login') {
+      if (isEmbedMode() && window.parent !== window) {
+        // 内嵌工作台时通知父页面重新下发免登令牌并加载当前页面，不在 iframe 内跳登录页
+        window.parent.postMessage({ type: 'crm-embed-reauth' }, '*')
+      } else if (window.location.pathname !== '/login') {
         window.location.href = '/login'
         ElMessage.error('登录已过期，请重新登录')
       }
