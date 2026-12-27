@@ -1,7 +1,12 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useUserStore } from '@/stores/user'
-import { isEmbedMode, setEmbedMode, parseEmbedHashToken } from '@/utils/embed'
+import { isEmbedMode, setEmbedMode, parseEmbedHashToken, initEmbedModeFromUrl } from '@/utils/embed'
+
+// 整页加载时按本次 URL 重新判定内嵌模式：
+// 工作台 iframe 首次加载带 embed=1 或 hash 令牌 → 内嵌；
+// 浏览器直接打开（无内嵌特征）→ 清除标记，修复「访问过内嵌页后同标签页一直精简模式」的残留问题。
+initEmbedModeFromUrl()
 
 const routes = [
   {

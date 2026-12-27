@@ -164,6 +164,14 @@
             </template>
           </el-dropdown>
         </div>
+        <!-- 内嵌工作台精简模式：仅为有系统权限的管理员保留设置入口 -->
+        <div v-else-if="showSystem && !isReferrer" class="header-right embed-header-right">
+          <el-tooltip content="系统设置" placement="bottom">
+            <el-button circle class="header-action-btn embed-gear-btn" aria-label="系统设置" @click="router.push('/system')">
+              <el-icon><Setting /></el-icon>
+            </el-button>
+          </el-tooltip>
+        </div>
       </el-header>
 
       <el-main class="main" :class="{ 'embed-main': isEmbed }">
@@ -488,6 +496,24 @@ const submitPassword = async () => {
   padding: 0 16px !important;
   background: var(--bg-color);
   border-bottom: none;
+}
+
+.embed-header-right {
+  display: flex;
+  align-items: center;
+}
+
+.embed-header-right .header-action-btn {
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+}
+
+/* 独立类名 + important 确保覆盖 .header-action-btn 的 32px 固定尺寸 */
+.embed-gear-btn {
+  width: 28px !important;
+  height: 28px !important;
+  min-height: 28px !important;
 }
 
 .embed-header .header-left {

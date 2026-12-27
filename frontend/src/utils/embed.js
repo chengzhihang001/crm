@@ -43,3 +43,22 @@ export function parseEmbedHashToken(hash = '') {
     refreshToken: params.get('crm_refresh') || ''
   }
 }
+
+/**
+ * 整页加载时初始化内嵌模式标记（仅应在应用启动时调用一次）。
+ *
+ * 背景：sessionStorage 中的内嵌标记用于保住 iframe 内 SPA 跳转（URL 可能丢失
+ * embed=1 参数）时的精简界面状态，但它从不清理会导致同一浏览器标签页在访问过
+ * 一次内嵌地址后，后续不带参数的正常访问也停留在精简模式。
+ * 因此在整页加载时按「本次加载的 URL 是否带内嵌特征」重新判定：
+ * - iframe 首次加载必然整页加载且携带 embed=1 或 hash 令牌，标记为内嵌；
+ * - 用户在浏览器直接打开（无内嵌特征）时清除标记，恢复正常界面；
+ * - 标记设定后，本次页面会话内的 SPA 跳转不再改变该状态。
+ *
+ * @returns {void}
+ */
+export function initEmbedModeFromUrl() {
+  const hasEmbedQuery = new URLSearchParams(window.location.search).get('embed') === '1'
+  const hasEmbedToken = parseEmbedHashToken(window.location.hash) !== null
+  setEmbedMode(hasEmbedQuery || hasEmbedToken)
+}
