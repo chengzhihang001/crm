@@ -770,7 +770,9 @@ async def execute_recycle(
     if eff_days < 7 or eff_days > 180:
         eff_days = get_rule(db, RECYCLE_DAYS_RULE_KEY, 30)
 
-    valid_rows = _recycle_candidate_query(db, me, eff_days).filter(Customer.id.in_(id_set)).all()
+    # 行锁读取，避免两名管理员并发回收同一客户时产生重复流转日志与重复通知
+    valid_rows = _recycle_candidate_query(db, me, eff_days).filter(
+        Customer.id.in_(id_set)).with_for_update().all()
     now = datetime.now()
     recycled = 0
     for c in valid_rows:

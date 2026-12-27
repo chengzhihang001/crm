@@ -12,12 +12,13 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Body
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.api.common import ok, d, get_me, get_uid, next_no, log_op, parse_dt
+from app.api.common import ok, d, get_me, get_uid, next_no, log_op, parse_dt, scope_user_ids
 from app.utils.textnorm import norm_text, norm_phone
 from app.models.customer_ext import ImportBatch, ImportRaw, Contact, CustomerAlias
 from app.models.customer import Customer, CustomerTag
 from app.models.follow_record import FollowRecord
 from app.models.opportunity import SalesOpportunity, Contract
+from app.models.basedata import PoolLog
 from app.models.user import User
 from app.schemas.customer import normalize_customer_status
 
@@ -46,6 +47,7 @@ SUPPORTED_FIELDS = {
     "opportunity": [
         ("name", "商机名称", False), ("customer_name", "客户名称*（用于匹配客户）", True),
         ("stage", "销售阶段", False), ("expected_amount", "预计成交金额", False),
+        ("expected_close_date", "预计成交日期", False),
         ("win_probability", "赢率", False), ("lost_reason", "输单原因", False),
         ("owner_name", "销售负责人", False),
     ],
@@ -99,6 +101,7 @@ _JDY_ALIASES: dict[str, dict[str, list[str]]] = {
         "customer_name": ["客户名称"],
         "stage": ["销售阶段", "阶段类型"],
         "expected_amount": ["预计成交价", "预计金额", "商机金额"],
+        "expected_close_date": ["预计成交日期", "预计成交时间", "预计签约日期"],
         "win_probability": ["赢率"],
         "lost_reason": ["输单原因"],
         "owner_name": ["销售负责人"],
@@ -609,11 +612,13 @@ async def run_batch(batch_id: int, data: dict = Body(...), db: Session = Depends
                 win_prob = _parse_import_probability(mapped.get('win_probability'))
                 opp_name = str(mapped.get('name') or '').strip()[:100] or f"{cust.name} 商机"[:100]
                 owner_uid = _match_owner_user_id(db, mapped.get('owner_name'), me.id)
+                opp_expected_close = _parse_import_dt(mapped.get('expected_close_date'))
                 opp = SalesOpportunity(
                     opportunity_no=_import_opportunity_no(db, r.id),
                     customer_id=cust.id, name=opp_name, stage=stage,
                     source='简道云导入' if b.source == 'jiandaoyun' else '导入',
                     expected_amount=expected_amount, win_probability=win_prob,
+                    expected_close_date=(opp_expected_close.date() if opp_expected_close else None),
                     lost_reason=(str(mapped.get('lost_reason'))[:255] if mapped.get('lost_reason') else None),
                     owner_id=owner_uid, created_by=me.id, updated_by=me.id, is_deleted=0,
                 )
@@ -687,3 +692,162 @@ async def run_batch(batch_id: int, data: dict = Body(...), db: Session = Depends
         **_batch_dict(b), "errors": errors[:100], "error_count": len(errors),
         "mapping": mapping,
     }, "导入执行完成")
+
+
+# ============================ 历史数据清理（僵尸客户筛选） ============================
+# 背景：简道云 1.9 万客户中大量为无商机、无合同、长期未跟进的低质线索，全量导入会拖慢系统。
+# 由于「是否产生商机/合同」只有在商机、合同批次导入完成后才可知，因此清理放在导入之后执行，
+# 与导入顺序无关：先预览统计，再确认执行（入公海归档或软删除），绝不静默处理。
+
+CLEANUP_MAX_ONCE = 2000
+
+
+def _cleanup_query(db: Session, months: int):
+    """构建僵尸客户查询：无商机、无合同、且最近跟进早于 N 个月（或从未跟进）。
+
+    Args:
+        db: 数据库会话。
+        months: 跟进活跃期阈值（月），最近跟进在该窗口内视为有效客户。
+
+    Returns:
+        Query: 符合僵尸条件的在库客户查询对象。
+    """
+    months = max(1, int(months or 12))
+    cutoff = datetime.now() - timedelta(days=months * 30)
+    opp_sub = db.query(SalesOpportunity.customer_id).filter(
+        SalesOpportunity.is_deleted == 0).distinct()
+    ct_sub = db.query(Contract.customer_id).filter(
+        Contract.is_deleted == 0).distinct()
+    return db.query(Customer).filter(
+        Customer.is_deleted == 0,
+        Customer.status != 'deal',
+        ~Customer.id.in_(opp_sub),
+        ~Customer.id.in_(ct_sub),
+        (Customer.last_follow_at.is_(None)) | (Customer.last_follow_at < cutoff),
+    )
+
+
+def _cleanup_guard(db: Session, me: User) -> None:
+    """清理工具权限守卫：仅全数据范围用户（超管/管理员）可执行。"""
+    if scope_user_ids(db, me) is not None:
+        raise HTTPException(403, "仅管理员可执行历史数据清理")
+
+
+def _cleanup_payload(db: Session, months: int, limit: int) -> dict:
+    """组装清理预览返回体（只读，不修改任何数据）。"""
+    # MySQL 不支持 NULLS FIRST 语法，用「IS NULL 优先 + 升序」实现从未跟进客户排前
+    q = _cleanup_query(db, months).order_by(
+        Customer.last_follow_at.is_(None).desc(), Customer.last_follow_at.asc(), Customer.id.asc())
+    total = q.count()
+    rows = q.limit(limit).all()
+    owner_ids = {c.owner_id for c in rows if c.owner_id}
+    owner_map = {}
+    if owner_ids:
+        owner_map = {u.id: (u.real_name or u.username)
+                     for u in db.query(User).filter(User.id.in_(owner_ids)).all()}
+    items = [{
+        "id": c.id,
+        "customer_no": c.customer_no,
+        "name": c.name,
+        "owner_name": owner_map.get(c.owner_id),
+        "status": c.status,
+        "last_follow_at": d(c.last_follow_at),
+        "created_at": d(c.created_at),
+    } for c in rows]
+    return {"months": months, "total": total, "items": items}
+
+
+@router.post("/cleanup/preview", response_model=dict)
+async def cleanup_preview(
+    data: dict = Body(...),
+    db: Session = Depends(get_db),
+    me: User = Depends(get_me),
+) -> dict:
+    """预览僵尸客户：无商机、无合同、超过 N 个月未跟进（或从未跟进）的在库客户统计。"""
+    _cleanup_guard(db, me)
+    months = int(data.get('months') or 12)
+    limit = min(int(data.get('limit') or 200), 2000)
+    return ok(_cleanup_payload(db, months, limit))
+
+
+@router.post("/cleanup/execute", response_model=dict)
+async def cleanup_execute(
+    data: dict = Body(...),
+    db: Session = Depends(get_db),
+    me: User = Depends(get_me),
+) -> dict:
+    """执行历史数据清理：将命中的客户移入公海归档分组（默认）或软删除（仅超管）。
+
+    Args:
+        data: months（活跃期阈值，默认 12）、action（pool=入公海归档 / delete=软删除）、
+              pool_group（归档分组名，默认「历史归档」）、customer_ids（可选，明确指定则
+              按勾选执行并复核仍命中条件）、limit（未指定 IDs 时的单次上限）。
+        db: 数据库会话。
+        me: 当前登录用户。
+
+    Returns:
+        dict: 实际处理数量与动作说明。
+    """
+    _cleanup_guard(db, me)
+    action = str(data.get('action') or 'pool')
+    if action not in ('pool', 'delete'):
+        raise HTTPException(400, "action 仅支持 pool（入公海归档）或 delete（软删除）")
+    if action == 'delete' and not me.is_superuser:
+        raise HTTPException(403, "软删除仅超级管理员可执行")
+
+    months = int(data.get('months') or 12)
+    pool_group = str(data.get('pool_group') or '历史归档').strip()[:30]
+    raw_ids = data.get('customer_ids')
+    base_q = _cleanup_query(db, months)
+    if isinstance(raw_ids, list) and raw_ids:
+        try:
+            id_set = {int(x) for x in raw_ids if x is not None}
+        except (TypeError, ValueError):
+            raise HTTPException(400, "客户 ID 格式不正确")
+        if not id_set:
+            raise HTTPException(400, "请选择要清理的客户")
+        base_q = base_q.filter(Customer.id.in_(id_set))
+    else:
+        limit = min(int(data.get('limit') or CLEANUP_MAX_ONCE), CLEANUP_MAX_ONCE)
+        base_q = base_q.limit(limit)
+
+    # 行锁逐条处理，避免与公海回收/认领等并发操作冲突
+    rows = base_q.with_for_update().all()
+    now_dt = datetime.now()
+    processed = 0
+    for c in rows:
+        if action == 'pool':
+            merged_extra = dict(c.extra_json or {})
+            merged_extra['pool_group'] = pool_group
+            old_owner = c.owner_id
+            c.extra_json = merged_extra
+            c.is_in_pool = 1
+            c.owner_id = None
+            c.pool_reason = 'manual'
+            c.pool_entered_at = now_dt
+            c.updated_by = me.id
+            c.updated_at = now_dt
+            db.add(PoolLog(
+                customer_id=c.id, action='release', from_owner_id=old_owner, to_owner_id=None,
+                reason='manual', operator_id=me.id,
+                remark=f"导入历史清理：无商机/合同且超过{months}个月未跟进，归档至公海「{pool_group}」",
+            ))
+        else:
+            c.is_deleted = 1
+            c.updated_by = me.id
+            c.updated_at = now_dt
+        processed += 1
+
+    if processed:
+        log_op(
+            db, me, '导入中心',
+            f"历史数据清理：动作={('入公海归档「' + pool_group + '」' if action == 'pool' else '软删除')}，"
+            f"阈值={months}个月未跟进，处理 {processed} 个客户",
+            'IMPORT',
+        )
+    db.commit()
+    return ok({
+        "processed": processed,
+        "action": action,
+        "pool_group": pool_group if action == 'pool' else None,
+    }, f"清理完成：共处理 {processed} 个客户")

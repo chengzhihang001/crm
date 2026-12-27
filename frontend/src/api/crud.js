@@ -85,7 +85,9 @@ export const importApi = {
   batchDetail: (id) => request({ url: `/imports/batches/${id}`, method: 'get' }),
   createBatch: (data) => request({ url: '/imports/batches', method: 'post', data }),
   run: (id, data) => request({ url: `/imports/batches/${id}/run`, method: 'post', data }),
-  raws: (id, params) => request({ url: `/imports/batches/${id}/raws`, method: 'get', params })
+  raws: (id, params) => request({ url: `/imports/batches/${id}/raws`, method: 'get', params }),
+  cleanupPreview: (data) => request({ url: '/imports/cleanup/preview', method: 'post', data }),
+  cleanupExecute: (data) => request({ url: '/imports/cleanup/execute', method: 'post', data })
 }
 
 export const attachmentApi = {

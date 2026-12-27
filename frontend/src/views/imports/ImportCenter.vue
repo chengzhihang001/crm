@@ -40,6 +40,74 @@
       </div>
     </el-card>
 
+    <!-- 历史数据清理：导入完成后识别无商机/无合同/长期未跟进的僵尸客户 -->
+    <el-card shadow="never" class="cleanup-card">
+      <div class="cleanup-bar">
+        <div class="cleanup-info">
+          <b>历史数据清理</b>
+          <span class="muted">简道云历史客户中存在大量无商机、无合同、长期未跟进的低质线索。建议按「客户 → 跟进记录 → 商机/合同」全部导入完成后再执行清理：先预览统计，确认后移入公海「历史归档」分组（可随时重新认领），不影响原始数据。</span>
+        </div>
+        <div class="cleanup-actions">
+          <span class="muted">超过</span>
+          <el-input-number v-model="cleanupMonths" :min="1" :max="60" :step="3" style="width: 100px" />
+          <span class="muted">个月未跟进</span>
+          <el-button type="warning" plain @click="openCleanupPreview">预览僵尸客户</el-button>
+        </div>
+      </div>
+    </el-card>
+
+    <!-- 清理预览弹窗 -->
+    <el-dialog v-model="cleanupVisible" title="历史数据清理预览" width="880px" destroy-on-close>
+      <el-alert
+        type="warning"
+        :closable="false"
+        show-icon
+        title="清理条件：无商机 + 无合同 + 超过阈值月数未跟进（或从未跟进）的客户；成交客户与有商机/合同的客户自动排除。"
+      />
+      <div class="cleanup-tip">
+        共命中 <b>{{ cleanupTotal }}</b> 个僵尸客户（超过 {{ cleanupMonths }} 个月未跟进）。
+        勾选后执行「入公海归档」，将移入公海「{{ cleanupPoolGroup }}」分组并解除负责人；软删除仅超级管理员可用。
+      </div>
+      <el-table
+        :data="cleanupItems"
+        v-loading="cleanupLoading"
+        max-height="380"
+        stripe
+        @selection-change="onCleanupSelectionChange"
+      >
+        <el-table-column type="selection" width="46" />
+        <el-table-column prop="customer_no" label="客户编号" width="130" />
+        <el-table-column prop="name" label="客户名称" min-width="160" show-overflow-tooltip />
+        <el-table-column prop="owner_name" label="原负责人" width="100" />
+        <el-table-column label="最近跟进" width="160">
+          <template #default="{ row }">{{ (row.last_follow_at || '').replace('T', ' ').slice(0, 16) || '从未跟进' }}</template>
+        </el-table-column>
+        <el-table-column label="创建时间" width="160">
+          <template #default="{ row }">{{ (row.created_at || '').replace('T', ' ').slice(0, 16) }}</template>
+        </el-table-column>
+      </el-table>
+      <template #footer>
+        <el-button @click="cleanupVisible = false">取消</el-button>
+        <el-button
+          type="warning"
+          :disabled="cleanupSelection.length === 0"
+          :loading="cleanupExecuting"
+          @click="doCleanup('pool', cleanupSelection.map(i => i.id))"
+        >
+          入公海归档（{{ cleanupSelection.length }}）
+        </el-button>
+        <el-button
+          v-if="canHardDelete"
+          type="danger"
+          :disabled="cleanupSelection.length === 0"
+          :loading="cleanupExecuting"
+          @click="doCleanup('delete', cleanupSelection.map(i => i.id))"
+        >
+          软删除（{{ cleanupSelection.length }}）
+        </el-button>
+      </template>
+    </el-dialog>
+
     <!-- 新建批次 -->
     <el-dialog v-model="createVisible" title="新建导入批次" width="720px" destroy-on-close>
       <el-form :model="createForm" label-width="100px">
@@ -160,8 +228,13 @@
 
 <script setup>
 import { ref, reactive, computed, onMounted } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { importApi } from '@/api/crud'
+import { useUserStore } from '@/stores/user'
+
+const userStore = useUserStore()
+// 软删除仅超级管理员可见
+const canHardDelete = computed(() => Boolean(userStore.userInfo?.is_superuser))
 
 const batches = ref([])
 const loading = ref(false)
@@ -394,6 +467,50 @@ const runImport = async () => {
   } catch (e) { /* ignore */ } finally { running.value = false }
 }
 
+// 历史数据清理（僵尸客户筛选）状态与交互
+const cleanupMonths = ref(12)
+const cleanupVisible = ref(false)
+const cleanupLoading = ref(false)
+const cleanupItems = ref([])
+const cleanupTotal = ref(0)
+const cleanupSelection = ref([])
+const cleanupExecuting = ref(false)
+const cleanupPoolGroup = '历史归档'
+
+const openCleanupPreview = async () => {
+  cleanupVisible.value = true
+  cleanupLoading.value = true
+  try {
+    const res = await importApi.cleanupPreview({ months: cleanupMonths.value, limit: 200 })
+    cleanupItems.value = res?.items || []
+    cleanupTotal.value = res?.total || 0
+    cleanupSelection.value = []
+  } catch (e) { /* ignore */ } finally { cleanupLoading.value = false }
+}
+
+const onCleanupSelectionChange = (sel) => { cleanupSelection.value = sel }
+
+const doCleanup = async (action, ids) => {
+  if (!ids || !ids.length) { ElMessage.warning('请先勾选要清理的客户'); return }
+  const tip = action === 'pool'
+    ? `将选中的 ${ids.length} 个客户移入公海「${cleanupPoolGroup}」分组并解除负责人？`
+    : `将选中的 ${ids.length} 个客户软删除？软删除后不再出现在任何列表中。`
+  try {
+    await ElMessageBox.confirm(tip, '确认清理', {
+      type: 'warning', confirmButtonText: '确认执行', cancelButtonText: '取消'
+    })
+  } catch { return }
+  cleanupExecuting.value = true
+  try {
+    const res = await importApi.cleanupExecute({
+      months: cleanupMonths.value, action, pool_group: cleanupPoolGroup, customer_ids: ids
+    })
+    ElMessage.success(`清理完成：共处理 ${res?.processed || 0} 个客户`)
+    cleanupVisible.value = false
+    loadBatches()
+  } catch (e) { /* ignore */ } finally { cleanupExecuting.value = false }
+}
+
 onMounted(() => {
   loadBatches()
   loadAllFieldDefs()
@@ -402,6 +519,12 @@ onMounted(() => {
 
 <style scoped>
 .import-page { display: flex; flex-direction: column; gap: 10px; }
+.cleanup-card :deep(.el-card__body) { padding: 12px 16px; }
+.cleanup-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.cleanup-info { display: flex; flex-direction: column; gap: 4px; max-width: 760px; }
+.cleanup-info .muted { line-height: 1.6; }
+.cleanup-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cleanup-tip { margin: 10px 0; font-size: 13px; color: #47524a; background: #fdf6ec; padding: 10px 12px; border-radius: 6px; }
 .toolbar-card :deep(.el-card__body) { padding: 12px 16px; }
 .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 .toolbar-left { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
