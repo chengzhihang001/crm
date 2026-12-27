@@ -105,7 +105,7 @@
           <el-input v-model="formData.username" placeholder="请输入用户名" :disabled="!!formData.id" />
         </el-form-item>
         <el-form-item label="密码" prop="password" v-if="!formData.id">
-          <el-input v-model="formData.password" type="password" placeholder="请输入密码" />
+          <el-input v-model="formData.password" type="password" placeholder="至少 8 位，含字母和数字" />
         </el-form-item>
         <el-form-item label="真实姓名" prop="real_name">
           <el-input v-model="formData.real_name" placeholder="请输入真实姓名" />
@@ -143,7 +143,7 @@
             <el-option v-for="p in partnerOptions" :key="p.id" :label="p.name" :value="p.id" />
           </el-select>
         </el-form-item>
-        <el-form-item label="企微 UserID">
+        <el-form-item label="企业微信账号">
           <el-input v-model="formData.wecom_userid" placeholder="企业微信 UserID（可选）" />
         </el-form-item>
         <el-form-item label="状态">
@@ -169,7 +169,7 @@
     <el-dialog v-model="pwdVisible" title="重置密码" width="400px">
       <el-form label-width="100px">
         <el-form-item label="新密码">
-          <el-input v-model="pwdData.new_password" type="password" placeholder="请输入新密码" />
+          <el-input v-model="pwdData.new_password" type="password" placeholder="至少 8 位，含字母和数字" />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -227,9 +227,16 @@ const formData = reactive({
   partner_id: null,
   wecom_userid: ''
 })
+// 密码强度校验：至少 8 位，且同时包含字母和数字
+const validatePassword = (rule, value, callback) => {
+  if (!value) return callback(new Error('请输入密码'))
+  if (value.length < 8) return callback(new Error('密码长度至少 8 位'))
+  if (!/[A-Za-z]/.test(value) || !/\d/.test(value)) return callback(new Error('密码必须同时包含字母和数字'))
+  callback()
+}
 const formRules = {
   username: [{ required: true, message: '请输入用户名', trigger: 'blur' }],
-  password: [{ required: true, message: '请输入密码', trigger: 'blur' }],
+  password: [{ required: true, validator: validatePassword, trigger: 'blur' }],
   real_name: [{ required: true, message: '请输入真实姓名', trigger: 'blur' }],
   email: [
     { required: true, message: '请输入邮箱', trigger: 'blur' },
@@ -258,7 +265,7 @@ const fetchData = async () => {
     tableData.value = res.items
     pagination.total = res.total
   } catch (error) {
-    console.error(error)
+    // 错误提示已由请求拦截器统一处理
   } finally {
     loading.value = false
   }
@@ -280,7 +287,6 @@ const handleReset = () => {
 
 // 新增
 const handleAdd = () => {
-  console.log('handleAdd 被调用')
   dialogTitle.value = '新增用户'
   // 重置表单数据
   formData.id = null
@@ -298,7 +304,6 @@ const handleAdd = () => {
   formData.user_type = 'staff'
   formData.partner_id = null
   formData.wecom_userid = ''
-  console.log('重置后的 formData:', formData)
   dialogVisible.value = true
 }
 
@@ -313,30 +318,26 @@ const handleEdit = (row) => {
 
 // 提交
 const handleSubmit = async () => {
-  console.log('handleSubmit 被调用')
-  console.log('formData:', formData)
-  
-  const valid = await formRef.value.validate()
-  console.log('表单验证结果:', valid)
-  if (!valid) return
+  try {
+    await formRef.value.validate()
+  } catch {
+    // 表单校验未通过（Element Plus 会 reject 字段错误列表），由表单内联红字提示，不抛未处理异常
+    return
+  }
 
   submitLoading.value = true
   try {
     if (formData.id) {
-      console.log('更新用户:', formData.id)
       const { password, ...updateData } = formData
       await updateUser(formData.id, updateData)
       ElMessage.success('更新成功')
     } else {
-      console.log('创建用户:', formData)
-      const res = await createUser(formData)
-      console.log('创建用户响应:', res)
+      await createUser(formData)
       ElMessage.success('创建成功')
     }
     dialogVisible.value = false
     fetchData()
   } catch (error) {
-    console.error('提交错误:', error)
     ElMessage.error(error.message || '操作失败')
   } finally {
     submitLoading.value = false
@@ -355,13 +356,21 @@ const handlePwdSubmit = async () => {
     ElMessage.warning('请输入新密码')
     return
   }
+  if (pwdData.new_password.length < 8) {
+    ElMessage.warning('新密码长度至少 8 位')
+    return
+  }
+  if (!/[A-Za-z]/.test(pwdData.new_password) || !/\d/.test(pwdData.new_password)) {
+    ElMessage.warning('新密码必须同时包含字母和数字')
+    return
+  }
   pwdLoading.value = true
   try {
     await resetPassword(pwdData.user_id, { new_password: pwdData.new_password })
     ElMessage.success('密码重置成功')
     pwdVisible.value = false
   } catch (error) {
-    console.error(error)
+    // 错误提示已由请求拦截器统一处理
   } finally {
     pwdLoading.value = false
   }
@@ -377,9 +386,7 @@ const handleToggleStatus = async (row) => {
     ElMessage.success(`${actionText}成功`)
     fetchData()
   } catch (error) {
-    if (error !== 'cancel') {
-      console.error(error)
-    }
+    // 取消确认或接口错误：错误提示已由请求拦截器统一处理
   }
 }
 
@@ -391,9 +398,7 @@ const handleDelete = async (row) => {
     ElMessage.success('删除成功')
     fetchData()
   } catch (error) {
-    if (error !== 'cancel') {
-      console.error(error)
-    }
+    // 取消确认或接口错误：错误提示已由请求拦截器统一处理
   }
 }
 
@@ -428,7 +433,7 @@ onMounted(async () => {
 
 <style scoped>
 .user-list {
-  padding: 20px;
+  padding: 0;
 }
 
 .search-card {

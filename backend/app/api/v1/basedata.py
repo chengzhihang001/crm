@@ -3,12 +3,12 @@
 通用字典 / 公海规则 / 自动编号前缀，以及统一下拉 options
 """
 from datetime import datetime
-from typing import Optional
+from typing import Any, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Body
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.api.common import ok, num, d, get_me, get_uid, next_no, set_rule, log_op
+from app.api.common import ok, num, d, get_me, get_uid, next_no, set_rule, log_change
 from app.models.basedata import (
     Department, LegalEntity, Partner, Court, Channel, BusinessLine, DictItem,
     PoolRule, CodeSequence,
@@ -40,6 +40,75 @@ def _body(data: dict, fields: list, required: list = None):
             if v is None or (isinstance(v, str) and not v.strip()):
                 raise HTTPException(status_code=400, detail=f"缺少必填字段：{f}")
     return {k: data.get(k) for k in fields if k in data}
+
+
+# ============================ 审计辅助 ============================
+_BD_LABELS = {
+    'name': '名称', 'code': '编码', 'parent_id': '上级ID', 'leader_id': '负责人ID',
+    'sort_order': '排序', 'status': '状态', 'remark': '备注', 'label': '显示名称',
+    'dict_type': '字典分类', 'color': '颜色', 'partner_types': '合作方类型',
+    'contact_name': '联系人', 'phone': '联系电话', 'email': '邮箱', 'address': '地址',
+    'province': '省份', 'city': '城市', 'district': '区县', 'court_level': '法院级别',
+    'website': '网址', 'short_name': '简称', 'tax_no': '税号', 'legal_rep': '法定代表人',
+    'bank_name': '开户行', 'bank_account': '银行账号', 'is_default': '是否默认',
+    'referrer_kind': '介绍人类型', 'referrer_id': '介绍人ID',
+    'default_owner_id': '默认负责人ID', 'default_dept_id': '默认部门ID', 'is_deleted': '是否删除',
+}
+
+_DEPT_FIELDS = ['name', 'code', 'parent_id', 'leader_id', 'sort_order', 'status', 'remark']
+_LEGAL_FIELDS = ['code', 'name', 'short_name', 'tax_no', 'legal_rep', 'bank_name', 'bank_account',
+                 'address', 'phone', 'is_default', 'sort_order', 'status', 'remark']
+_PARTNER_FIELDS = ['name', 'partner_types', 'contact_name', 'phone', 'email', 'address', 'remark']
+_COURT_FIELDS = ['name', 'code', 'province', 'city', 'district', 'court_level', 'address',
+                 'phone', 'website', 'sort_order', 'status', 'remark']
+_CHANNEL_FIELDS = ['code', 'name', 'parent_id', 'referrer_kind', 'referrer_id',
+                   'default_owner_id', 'default_dept_id', 'sort_order', 'status', 'remark']
+_BIZ_LINE_FIELDS = ['code', 'name', 'sort_order', 'status', 'remark']
+_DICT_FIELDS = ['dict_type', 'code', 'label', 'color', 'sort_order', 'status', 'remark']
+
+
+def _snap(obj: Any, fields: list[str]) -> dict:
+    """提取指定业务字段的快照（复用 to_dict 完成日期/数值序列化）。
+
+    Args:
+        obj: ORM 对象。
+        fields: 需纳入审计的字段名列表。
+
+    Returns:
+        dict: 字段名到序列化值的映射。
+    """
+    full = to_dict(obj)
+    return {k: full.get(k) for k in fields}
+
+
+def _audit_bd(db: Session, user_id: int, action: str, entity_cn: str, obj: Any,
+              fields: list[str], before: Optional[dict] = None) -> None:
+    """写入 basedata 审计日志（module='basedata'，随当前事务一起提交，不单独 commit）。
+
+    Args:
+        db: 数据库会话。
+        user_id: 操作人用户 ID。
+        action: 操作类型（CREATE / UPDATE / DELETE）。
+        entity_cn: 业务对象中文名称（如 部门、字典项）。
+        obj: 当前 ORM 对象。
+        fields: 参与快照对比的业务字段列表。
+        before: 变更前快照（CREATE 时为 None）。
+    """
+    verb = {'CREATE': '新增', 'UPDATE': '修改', 'DELETE': '删除'}.get(action, action)
+    obj_id = getattr(obj, 'id', None)
+    name = (getattr(obj, 'name', None) or getattr(obj, 'label', None)
+            or getattr(obj, 'code', None) or f"#{obj_id}")
+    summary = f"{verb}{entity_cn}：{name}（ID {obj_id}）"
+    if action == 'CREATE':
+        log_change(db, user_id, 'basedata', action, summary,
+                   before=None, after=_snap(obj, fields), labels=_BD_LABELS)
+    elif action == 'UPDATE':
+        log_change(db, user_id, 'basedata', action, summary,
+                   before=before or {}, after=_snap(obj, fields), labels=_BD_LABELS)
+    else:
+        base = dict(before or _snap(obj, fields))
+        log_change(db, user_id, 'basedata', action, summary,
+                   before={**base, 'is_deleted': 0}, after={**base, 'is_deleted': 1}, labels=_BD_LABELS)
 
 
 # ============================ 统一 options ============================
@@ -118,6 +187,8 @@ async def create_department(data: dict = Body(...), db: Session = Depends(get_db
     vals = _body(data, ['name', 'code', 'parent_id', 'leader_id', 'sort_order', 'status', 'remark'], ['name'])
     obj = Department(**vals)
     db.add(obj)
+    db.flush()
+    _audit_bd(db, me.id, 'CREATE', '部门', obj, _DEPT_FIELDS)
     db.commit()
     db.refresh(obj)
     return ok(to_dict(obj), "创建成功")
@@ -128,8 +199,10 @@ async def update_department(id: int, data: dict = Body(...), db: Session = Depen
     obj = db.query(Department).filter(Department.id == id, Department.is_deleted == 0).first()
     if not obj:
         raise HTTPException(404, "部门不存在")
+    before = _snap(obj, _DEPT_FIELDS)
     for k, v in _body(data, ['name', 'code', 'parent_id', 'leader_id', 'sort_order', 'status', 'remark']).items():
         setattr(obj, k, v)
+    _audit_bd(db, me.id, 'UPDATE', '部门', obj, _DEPT_FIELDS, before=before)
     db.commit()
     return ok(to_dict(obj), "更新成功")
 
@@ -141,7 +214,9 @@ async def delete_department(id: int, db: Session = Depends(get_db), me: User = D
         raise HTTPException(404, "部门不存在")
     if db.query(User).filter(User.dept_id == id, User.is_deleted == 0).count() > 0:
         raise HTTPException(400, "该部门下仍有用户，先调整用户部门")
+    before = _snap(obj, _DEPT_FIELDS)
     obj.is_deleted = 1
+    _audit_bd(db, me.id, 'DELETE', '部门', obj, _DEPT_FIELDS, before=before)
     db.commit()
     return ok(None, "删除成功")
 
@@ -161,6 +236,8 @@ async def create_entity(data: dict = Body(...), db: Session = Depends(get_db), m
         raise HTTPException(400, "主体编码已存在")
     obj = LegalEntity(**vals)
     db.add(obj)
+    db.flush()
+    _audit_bd(db, me.id, 'CREATE', '我方主体', obj, _LEGAL_FIELDS)
     db.commit()
     db.refresh(obj)
     return ok(to_dict(obj), "创建成功")
@@ -171,9 +248,11 @@ async def update_entity(id: int, data: dict = Body(...), db: Session = Depends(g
     obj = db.query(LegalEntity).filter(LegalEntity.id == id, LegalEntity.is_deleted == 0).first()
     if not obj:
         raise HTTPException(404, "主体不存在")
+    before = _snap(obj, _LEGAL_FIELDS)
     for k, v in _body(data, ['code', 'name', 'short_name', 'tax_no', 'legal_rep', 'bank_name', 'bank_account',
                              'address', 'phone', 'is_default', 'sort_order', 'status', 'remark']).items():
         setattr(obj, k, v)
+    _audit_bd(db, me.id, 'UPDATE', '我方主体', obj, _LEGAL_FIELDS, before=before)
     db.commit()
     return ok(to_dict(obj), "更新成功")
 
@@ -183,7 +262,9 @@ async def delete_entity(id: int, db: Session = Depends(get_db), me: User = Depen
     obj = db.query(LegalEntity).filter(LegalEntity.id == id, LegalEntity.is_deleted == 0).first()
     if not obj:
         raise HTTPException(404, "主体不存在")
+    before = _snap(obj, _LEGAL_FIELDS)
     obj.is_deleted = 1
+    _audit_bd(db, me.id, 'DELETE', '我方主体', obj, _LEGAL_FIELDS, before=before)
     db.commit()
     return ok(None, "删除成功")
 
@@ -220,6 +301,8 @@ async def create_partner(data: dict = Body(...), db: Session = Depends(get_db), 
     vals['updated_by'] = me.id
     obj = Partner(**vals)
     db.add(obj)
+    db.flush()
+    _audit_bd(db, me.id, 'CREATE', '合作方', obj, _PARTNER_FIELDS)
     db.commit()
     db.refresh(obj)
     return ok(to_dict(obj), "创建成功")
@@ -230,6 +313,7 @@ async def update_partner(id: int, data: dict = Body(...), db: Session = Depends(
     obj = db.query(Partner).filter(Partner.id == id, Partner.is_deleted == 0).first()
     if not obj:
         raise HTTPException(404, "合作方不存在")
+    before = _snap(obj, _PARTNER_FIELDS)
     vals = _body(data, ['name', 'partner_types', 'contact_name', 'phone', 'email', 'address', 'remark'])
     if 'partner_types' in vals:
         t = vals['partner_types'] or []
@@ -239,6 +323,7 @@ async def update_partner(id: int, data: dict = Body(...), db: Session = Depends(
     for k, v in vals.items():
         setattr(obj, k, v)
     obj.updated_by = me.id
+    _audit_bd(db, me.id, 'UPDATE', '合作方', obj, _PARTNER_FIELDS, before=before)
     db.commit()
     return ok(to_dict(obj), "更新成功")
 
@@ -248,7 +333,9 @@ async def delete_partner(id: int, db: Session = Depends(get_db), me: User = Depe
     obj = db.query(Partner).filter(Partner.id == id, Partner.is_deleted == 0).first()
     if not obj:
         raise HTTPException(404, "合作方不存在")
+    before = _snap(obj, _PARTNER_FIELDS)
     obj.is_deleted = 1
+    _audit_bd(db, me.id, 'DELETE', '合作方', obj, _PARTNER_FIELDS, before=before)
     db.commit()
     return ok(None, "删除成功")
 
@@ -272,6 +359,8 @@ async def create_court(data: dict = Body(...), db: Session = Depends(get_db), me
         raise HTTPException(400, "法院已存在")
     obj = Court(**vals)
     db.add(obj)
+    db.flush()
+    _audit_bd(db, me.id, 'CREATE', '法院', obj, _COURT_FIELDS)
     db.commit()
     db.refresh(obj)
     return ok(to_dict(obj), "创建成功")
@@ -282,9 +371,11 @@ async def update_court(id: int, data: dict = Body(...), db: Session = Depends(ge
     obj = db.query(Court).filter(Court.id == id, Court.is_deleted == 0).first()
     if not obj:
         raise HTTPException(404, "法院不存在")
+    before = _snap(obj, _COURT_FIELDS)
     for k, v in _body(data, ['name', 'code', 'province', 'city', 'district', 'court_level', 'address',
                              'phone', 'website', 'sort_order', 'status', 'remark']).items():
         setattr(obj, k, v)
+    _audit_bd(db, me.id, 'UPDATE', '法院', obj, _COURT_FIELDS, before=before)
     db.commit()
     return ok(to_dict(obj), "更新成功")
 
@@ -294,7 +385,9 @@ async def delete_court(id: int, db: Session = Depends(get_db), me: User = Depend
     obj = db.query(Court).filter(Court.id == id, Court.is_deleted == 0).first()
     if not obj:
         raise HTTPException(404, "法院不存在")
+    before = _snap(obj, _COURT_FIELDS)
     obj.is_deleted = 1
+    _audit_bd(db, me.id, 'DELETE', '法院', obj, _COURT_FIELDS, before=before)
     db.commit()
     return ok(None, "删除成功")
 
@@ -315,6 +408,8 @@ async def create_channel(data: dict = Body(...), db: Session = Depends(get_db), 
         raise HTTPException(400, "渠道编码已存在")
     obj = Channel(**vals)
     db.add(obj)
+    db.flush()
+    _audit_bd(db, me.id, 'CREATE', '获客渠道', obj, _CHANNEL_FIELDS)
     db.commit()
     db.refresh(obj)
     return ok(to_dict(obj), "创建成功")
@@ -325,9 +420,11 @@ async def update_channel(id: int, data: dict = Body(...), db: Session = Depends(
     obj = db.query(Channel).filter(Channel.id == id, Channel.is_deleted == 0).first()
     if not obj:
         raise HTTPException(404, "渠道不存在")
+    before = _snap(obj, _CHANNEL_FIELDS)
     for k, v in _body(data, ['code', 'name', 'parent_id', 'referrer_kind', 'referrer_id',
                              'default_owner_id', 'default_dept_id', 'sort_order', 'status', 'remark']).items():
         setattr(obj, k, v)
+    _audit_bd(db, me.id, 'UPDATE', '获客渠道', obj, _CHANNEL_FIELDS, before=before)
     db.commit()
     return ok(to_dict(obj), "更新成功")
 
@@ -337,7 +434,9 @@ async def delete_channel(id: int, db: Session = Depends(get_db), me: User = Depe
     obj = db.query(Channel).filter(Channel.id == id, Channel.is_deleted == 0).first()
     if not obj:
         raise HTTPException(404, "渠道不存在")
+    before = _snap(obj, _CHANNEL_FIELDS)
     obj.is_deleted = 1
+    _audit_bd(db, me.id, 'DELETE', '获客渠道', obj, _CHANNEL_FIELDS, before=before)
     db.commit()
     return ok(None, "删除成功")
 
@@ -356,6 +455,8 @@ async def create_business_line(data: dict = Body(...), db: Session = Depends(get
         raise HTTPException(400, "业务线编码已存在")
     obj = BusinessLine(**vals)
     db.add(obj)
+    db.flush()
+    _audit_bd(db, me.id, 'CREATE', '业务线', obj, _BIZ_LINE_FIELDS)
     db.commit()
     db.refresh(obj)
     return ok(to_dict(obj), "创建成功")
@@ -366,8 +467,10 @@ async def update_business_line(id: int, data: dict = Body(...), db: Session = De
     obj = db.query(BusinessLine).filter(BusinessLine.id == id, BusinessLine.is_deleted == 0).first()
     if not obj:
         raise HTTPException(404, "业务线不存在")
+    before = _snap(obj, _BIZ_LINE_FIELDS)
     for k, v in _body(data, ['code', 'name', 'sort_order', 'status', 'remark']).items():
         setattr(obj, k, v)
+    _audit_bd(db, me.id, 'UPDATE', '业务线', obj, _BIZ_LINE_FIELDS, before=before)
     db.commit()
     return ok(to_dict(obj), "更新成功")
 
@@ -377,7 +480,9 @@ async def delete_business_line(id: int, db: Session = Depends(get_db), me: User 
     obj = db.query(BusinessLine).filter(BusinessLine.id == id, BusinessLine.is_deleted == 0).first()
     if not obj:
         raise HTTPException(404, "业务线不存在")
+    before = _snap(obj, _BIZ_LINE_FIELDS)
     obj.is_deleted = 1
+    _audit_bd(db, me.id, 'DELETE', '业务线', obj, _BIZ_LINE_FIELDS, before=before)
     db.commit()
     return ok(None, "删除成功")
 
@@ -402,6 +507,8 @@ async def create_dict_item(data: dict = Body(...), db: Session = Depends(get_db)
         raise HTTPException(400, "该字典分类下编码已存在")
     obj = DictItem(**vals)
     db.add(obj)
+    db.flush()
+    _audit_bd(db, me.id, 'CREATE', '字典项', obj, _DICT_FIELDS)
     db.commit()
     db.refresh(obj)
     return ok(to_dict(obj), "创建成功")
@@ -412,8 +519,10 @@ async def update_dict_item(id: int, data: dict = Body(...), db: Session = Depend
     obj = db.query(DictItem).filter(DictItem.id == id, DictItem.is_deleted == 0).first()
     if not obj:
         raise HTTPException(404, "字典项不存在")
+    before = _snap(obj, _DICT_FIELDS)
     for k, v in _body(data, ['label', 'color', 'sort_order', 'status', 'remark']).items():
         setattr(obj, k, v)
+    _audit_bd(db, me.id, 'UPDATE', '字典项', obj, _DICT_FIELDS, before=before)
     db.commit()
     return ok(to_dict(obj), "更新成功")
 
@@ -423,7 +532,9 @@ async def delete_dict_item(id: int, db: Session = Depends(get_db), me: User = De
     obj = db.query(DictItem).filter(DictItem.id == id, DictItem.is_deleted == 0).first()
     if not obj:
         raise HTTPException(404, "字典项不存在")
+    before = _snap(obj, _DICT_FIELDS)
     obj.is_deleted = 1
+    _audit_bd(db, me.id, 'DELETE', '字典项', obj, _DICT_FIELDS, before=before)
     db.commit()
     return ok(None, "删除成功")
 
@@ -438,6 +549,11 @@ async def list_pool_rules(db: Session = Depends(get_db), uid: int = Depends(get_
 @router.put("/pool-rules", response_model=dict)
 async def update_pool_rules(data: dict = Body(...), db: Session = Depends(get_db), me: User = Depends(get_me)):
     values = data.get('rules') if isinstance(data.get('rules'), dict) else data
+    target_keys = [k for k in (values or {}) if isinstance(k, str) and k != 'rules']
+    before_map = {
+        r.rule_key: r.rule_value
+        for r in db.query(PoolRule).filter(PoolRule.rule_key.in_(target_keys)).all()
+    } if target_keys else {}
     updated = []
     for key, val in (values or {}).items():
         if key in ('rules',):
@@ -448,6 +564,11 @@ async def update_pool_rules(data: dict = Body(...), db: Session = Depends(get_db
             raise HTTPException(400, f"规则 {key} 的值必须为整数")
         set_rule(db, key, int(val), me.id)
         updated.append(key)
+    after_map = {k: str(int(values[k])) for k in updated}
+    before_snap = {k: before_map.get(k) for k in updated}
+    log_change(db, me.id, 'basedata', 'UPDATE',
+               f"修改公海/划转规则：{', '.join(updated)}" if updated else "修改公海/划转规则（无变更项）",
+               before=before_snap, after=after_map)
     db.commit()
     return ok({"updated": updated}, "规则已更新")
 
@@ -479,6 +600,10 @@ async def update_code_prefix(dict_id: int, data: dict = Body(...), db: Session =
         raise HTTPException(404, "编号规则不存在")
     if not data.get('prefix'):
         raise HTTPException(400, "前缀不能为空")
+    before_label = obj.label
     obj.label = str(data['prefix']).strip()[:20]
+    log_change(db, me.id, 'basedata', 'UPDATE',
+               f"修改编号规则前缀：{obj.code}（ID {obj.id}）",
+               before={'prefix': before_label}, after={'prefix': obj.label}, labels={'prefix': '编号前缀'})
     db.commit()
     return ok(to_dict(obj), "更新成功")

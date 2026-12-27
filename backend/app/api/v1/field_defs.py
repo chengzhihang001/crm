@@ -23,12 +23,15 @@ ALLOWED_TYPES = {'text', 'textarea', 'number', 'date', 'select', 'multiselect', 
 
 
 def get_current_admin(token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)) -> User:
+    """获取当前超级管理员用户；非超管返回 403，禁用账号返回 403。"""
     payload = decode_token(token)
     if not payload:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="无效的令牌")
     user = db.query(User).filter(User.id == int(payload.get("sub")), User.is_deleted == 0).first()
     if not user:
         raise HTTPException(status_code=401, detail="用户不存在")
+    if user.status != 1:
+        raise HTTPException(status_code=403, detail="用户已被禁用")
     if not user.is_superuser:
         raise HTTPException(status_code=403, detail="仅管理员可管理字段结构")
     return user

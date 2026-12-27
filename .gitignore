@@ -6,3 +6,13 @@ __pycache__/
 backend/reports/
 backend/.env
 frontend/dist/
+node_modules/
+backend/backups/
+backend/uploads/
+backend/backups/*.sql
+backend/backups/*.csv
+*.log
+workbench/config.json
+workbench/config.json.bak
+workbench/state.json
+workbench/auth_qr.png

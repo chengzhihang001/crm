@@ -47,9 +47,9 @@
           <el-col :span="12">
             <el-form-item label="导入对象" required>
               <el-select v-model="createForm.entity" style="width: 100%" @change="onEntityChange">
-                <el-option label="客户 customer" value="customer" />
-                <el-option label="跟进记录 follow_record" value="follow_record" />
-                <el-option label="联系人 contact" value="contact" />
+                <el-option label="客户" value="customer" />
+                <el-option label="跟进记录" value="follow_record" />
+                <el-option label="联系人" value="contact" />
               </el-select>
             </el-form-item>
           </el-col>
@@ -67,8 +67,7 @@
           <el-input v-model="createForm.rowsText" type="textarea" :rows="10" placeholder='[{"客户名称":"张三","联系电话":"138..."}, ...]' />
           <div class="field-hint">
             <el-button size="small" text type="primary" @click="fillSample">填入样例</el-button>
-            <span class="muted">每行一个对象，键为原始列名（下一步配置映射到系统字段）。</span>
-          </div>
+                      </div>
         </el-form-item>
         <el-form-item label="备注"><el-input v-model="createForm.remark" /></el-form-item>
       </el-form>
@@ -82,8 +81,8 @@
     <el-drawer v-model="detailVisible" :title="detail ? `导入批次 ${detail.batch_no}` : '导入批次'" size="760px" destroy-on-close>
       <div v-if="detail" class="detail-body">
         <el-descriptions :column="3" border size="small">
-          <el-descriptions-item label="对象">{{ detail.entity }}</el-descriptions-item>
-          <el-descriptions-item label="来源">{{ detail.source }}</el-descriptions-item>
+          <el-descriptions-item label="对象">{{ { customer: '客户', follow_record: '跟进记录', contact: '联系人' }[detail.entity] || detail.entity }}</el-descriptions-item>
+          <el-descriptions-item label="来源">{{ { jiandaoyun: '简道云', other: '其他' }[detail.source] || detail.source }}</el-descriptions-item>
           <el-descriptions-item label="状态">{{ batchStatus(detail.status) }}</el-descriptions-item>
           <el-descriptions-item label="总行数">{{ detail.total_rows }}</el-descriptions-item>
           <el-descriptions-item label="成功">{{ detail.success_rows }}</el-descriptions-item>
@@ -99,7 +98,7 @@
             <el-form-item v-for="f in fieldDefs" :key="f.field" :label="f.label">
               <el-input v-model="mapping[f.field]" :placeholder="`原始列名（${f.field}）`" clearable />
             </el-form-item>
-            <el-form-item label="默认值 JSON">
+            <el-form-item label="默认值">
               <el-input v-model="defaultsText" type="textarea" :rows="2" placeholder='{"source":"简道云导入"}' />
             </el-form-item>
           </el-form>
@@ -115,10 +114,10 @@
         <div style="margin-top: 14px; display: flex; justify-content: space-between; align-items: center">
           <b>明细数据</b>
           <el-select v-model="rawStatus" placeholder="全部状态" clearable size="small" style="width: 150px" @change="loadRaws">
-            <el-option label="待处理 pending" value="pending" />
-            <el-option label="成功 success" value="success" />
-            <el-option label="失败 failed" value="failed" />
-            <el-option label="跳过 skipped" value="skipped" />
+            <el-option label="待处理" value="pending" />
+            <el-option label="成功" value="success" />
+            <el-option label="失败" value="failed" />
+            <el-option label="跳过" value="skipped" />
           </el-select>
         </div>
         <el-table :data="raws" border stripe size="small" style="margin-top: 10px">

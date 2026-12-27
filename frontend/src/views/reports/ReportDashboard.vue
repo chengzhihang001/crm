@@ -94,6 +94,7 @@
 import { ref, onMounted, onUnmounted } from 'vue'
 import * as echarts from 'echarts'
 import { getDashboardData } from '@/api/report'
+import { getCustomerStatusLabel } from '@/constants/customer'
 
 const statistics = ref({
   total_customers: 0,
@@ -204,15 +205,7 @@ const initServiceChart = (data) => {
   })
 }
 
-const getStatusText = (status) => {
-  const map = {
-    potential: '潜在客户',
-    following: '跟进中',
-    cooperating: '合作中',
-    lost: '已流失'
-  }
-  return map[status] || status
-}
+const getStatusText = (status) => getCustomerStatusLabel(status)
 
 const loadData = async () => {
   try {
@@ -232,17 +225,21 @@ const loadData = async () => {
   }
 }
 
+// 窗口缩放时自适应图表（命名函数以便组件卸载时移除监听，避免内存泄漏）
+const handleResize = () => {
+  trendChartInstance?.resize()
+  levelChartInstance?.resize()
+  statusChartInstance?.resize()
+  serviceChartInstance?.resize()
+}
+
 onMounted(() => {
   loadData()
-  window.addEventListener('resize', () => {
-    trendChartInstance?.resize()
-    levelChartInstance?.resize()
-    statusChartInstance?.resize()
-    serviceChartInstance?.resize()
-  })
+  window.addEventListener('resize', handleResize)
 })
 
 onUnmounted(() => {
+  window.removeEventListener('resize', handleResize)
   trendChartInstance?.dispose()
   levelChartInstance?.dispose()
   statusChartInstance?.dispose()
@@ -252,7 +249,7 @@ onUnmounted(() => {
 
 <style scoped>
 .report-dashboard {
-  padding: 20px;
+  padding: 0;
 }
 
 .statistics-row {

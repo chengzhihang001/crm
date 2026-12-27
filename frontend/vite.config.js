@@ -19,6 +19,12 @@ export default defineConfig({
         target: 'http://localhost:8008',
         changeOrigin: true,
         secure: false
+      },
+      // 附件静态访问（后端挂载 /uploads）
+      '/uploads': {
+        target: 'http://localhost:8008',
+        changeOrigin: true,
+        secure: false
       }
     }
   },

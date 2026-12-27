@@ -32,7 +32,6 @@
       </el-tab-pane>
 
       <el-tab-pane label="对外付款" name="payouts">
-        <div class="hint">新建付款单自动发起审批：命中审批规则时待审批，通过后才能标记已付款；无规则自动通过。</div>
         <CrudTable
           ref="payoutRef"
           :api="financeApi.payouts"
@@ -50,7 +49,6 @@
       </el-tab-pane>
 
       <el-tab-pane label="费用管理" name="expenses">
-        <div class="hint">费用含代垫诉讼费、报销、成本等，可挂客户/服务单/案件；新建自动发起审批，通过后可结算。</div>
         <CrudTable
           ref="expenseRef"
           :api="financeApi.expenses"
@@ -202,6 +200,5 @@ onMounted(async () => {
 .kpi-num.warn { color: #b45309; }
 .kpi-num.bad { color: #f56c6c; }
 .card-head { display: flex; justify-content: space-between; align-items: center; }
-.hint { font-size: 12px; color: #909399; margin: 4px 0 10px; }
 @media (max-width: 900px) { .kpi-row { grid-template-columns: repeat(2, 1fr); } }
 </style>

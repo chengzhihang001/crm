@@ -14,6 +14,7 @@ from app.models.service import Service, ServiceTemplate, ServiceStage
 from app.models.customer import Customer
 from app.models.user import User
 from app.api.common import apply_data_scope, check_scope_by_uid
+from app.api.v1.services_ext import _refresh_progress
 from app.schemas import (
     ServiceCreate, ServiceUpdate, ServiceResponse, ServiceListResponse,
     ServiceTemplateCreate, ServiceTemplateResponse,
@@ -23,15 +24,7 @@ from app.schemas import (
 router = APIRouter()
 
 
-def get_current_user_id(token: str = Depends(oauth2_scheme)) -> int:
-    """获取当前用户ID"""
-    payload = decode_token(token)
-    if not payload:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="无效的令牌"
-        )
-    return int(payload.get("sub"))
+from app.api.common import get_active_uid as get_current_user_id
 
 
 @router.get("", response_model=dict)
@@ -183,6 +176,8 @@ async def create_service(
                         description=stage_config.get("description")
                     )
                     db.add(stage)
+                db.flush()
+                _refresh_progress(db, service)
                 db.commit()
             except json.JSONDecodeError:
                 pass
@@ -477,24 +472,21 @@ async def update_stage_status(
         stage.completed_by = None
     
     stage.updated_at = datetime.now()
-    
-    db.commit()
-    
-    # 更新服务进度
+
+    # 统一调用节点进度重算（同事务 flush 后一次提交），保留本接口原有的服务状态流转规则
     service = db.query(Service).filter(Service.id == service_id).first()
     if service:
+        _refresh_progress(db, service)
         stages = db.query(ServiceStage).filter(ServiceStage.service_id == service_id).all()
         total = len(stages)
         completed = sum(1 for s in stages if s.status == "completed")
-        service.progress = int((completed / total * 100)) if total > 0 else 0
-        
-        # 更新服务状态
         if completed == total and total > 0:
             service.status = "completed"
-        elif completed > 0:
+        elif completed > 0 and service.status not in ("completed", "cancelled"):
             service.status = "processing"
-        
-        db.commit()
+        db.flush()
+
+    db.commit()
     
     return {
         "code": 200,

@@ -29,7 +29,7 @@ class Customer(Base):
     address = Column(String(255), nullable=True, comment='地址')
     type = Column(String(20), nullable=False, comment='类型：enterprise-企业，individual-个人')
     level = Column(String(10), nullable=False, default='C', comment='等级：A/B/C')
-    status = Column(String(20), nullable=False, default='potential', comment='状态')
+    status = Column(String(20), nullable=False, default='lead', comment='状态：lead线索/intentional意向/negotiating洽谈/deal成交/lost流失')
     source = Column(String(50), nullable=True, comment='来源')
     industry = Column(String(50), nullable=True, comment='所属行业')
     scale = Column(String(20), nullable=True, comment='企业规模')

@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Body
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.api.common import ok, num, d, get_me, get_uid, next_no, notify
+from app.api.common import ok, num, d, get_me, get_uid, next_no, notify, log_change
 from app.services.approval_flow import create_approval, decide, escalate_approvals
 from app.models.customer_ext import ApprovalRule, Approval
 from app.models.user import User
@@ -149,6 +149,12 @@ async def create_manual_approval(data: dict = Body(...), db: Session = Depends(g
         content_json=data.get('content_json'), applicant=me,
         approval_no=next_no(db, 'approval'), auto_approve_if_no_rule=bool(data.get('auto_approve', False)),
     )
+    log_change(
+        db, me.id, 'approvals', 'CREATE',
+        f"发起审批 {ap.approval_no}（{ap.title}），当前状态 {ap.status}",
+        before=None, after={'status': ap.status, 'approval_type': ap.approval_type, 'amount': num(ap.amount)},
+        labels={'status': '审批状态', 'approval_type': '审批类型', 'amount': '金额'},
+    )
     db.commit()
     db.refresh(ap)
     return ok(_approval_dict(db, ap, me), "已发起审批")
@@ -163,7 +169,14 @@ async def approve(approval_id: int, data: dict = Body(default={}), db: Session =
         raise HTTPException(400, "该审批单已处理")
     if not me.is_superuser and ap.handler_id != me.id:
         raise HTTPException(403, "只有当前审批人可审批")
+    old_status = ap.status
     decide(db, ap, True, data.get('opinion') or '同意', me)
+    log_change(
+        db, me.id, 'approvals', 'UPDATE',
+        f"审批通过 {ap.approval_no}（{ap.title}），意见：{ap.opinion}",
+        before={'status': old_status}, after={'status': ap.status, 'opinion': ap.opinion},
+        labels={'status': '审批状态', 'opinion': '审批意见'},
+    )
     db.commit()
     return ok(_approval_dict(db, ap, me), "审批通过")
 
@@ -179,7 +192,14 @@ async def reject(approval_id: int, data: dict = Body(default={}), db: Session = 
         raise HTTPException(403, "只有当前审批人可审批")
     if not (data.get('opinion') or '').strip():
         raise HTTPException(400, "驳回请填写审批意见")
+    old_status = ap.status
     decide(db, ap, False, data.get('opinion'), me)
+    log_change(
+        db, me.id, 'approvals', 'UPDATE',
+        f"审批驳回 {ap.approval_no}（{ap.title}），意见：{ap.opinion}",
+        before={'status': old_status}, after={'status': ap.status, 'opinion': ap.opinion},
+        labels={'status': '审批状态', 'opinion': '审批意见'},
+    )
     db.commit()
     return ok(_approval_dict(db, ap, me), "已驳回")
 

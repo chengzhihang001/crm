@@ -111,6 +111,8 @@ class Attachment(Base):
     __tablename__ = 'attachments'
     __table_args__ = (
         Index('ix_attachments_biz', 'entity_type', 'entity_id'),
+        # 签名下载每次需按路径做等值校验（附件作废后链接立即失效），故为 file_path 建索引
+        Index('ix_attachments_file_path', 'file_path'),
     )
 
     id = Column(BigInteger, primary_key=True, autoincrement=True, comment='主键ID')

@@ -453,7 +453,7 @@ watch(showFunnel, (val) => {
 
 <style scoped>
 .opportunity-list {
-  padding: 20px;
+  padding: 0;
 }
 
 .search-card {

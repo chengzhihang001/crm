@@ -10,10 +10,11 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.api.common import ok, num, d, parse_date, get_me, get_uid
+from app.api.common import ok, num, d, parse_date, get_me, get_uid, next_no, log_change
 from app.services.commissions import (
     apply_points, referrer_points_total, current_level,
 )
+from app.services.approval_flow import create_approval
 from app.models.referral import (
     Referral, ReferralLevel, PointRule, PointLog, CommissionRule, CommissionLog,
 )
@@ -21,6 +22,7 @@ from app.models.customer import Customer
 from app.models.basedata import Partner, Channel, BusinessLine, LegalEntity
 from app.models.opportunity import Contract
 from app.models.payment import Payment
+from app.models.finance_ext import Payout
 from app.models.user import User
 from app.models.customer_ext import Contact
 
@@ -128,6 +130,14 @@ async def create_referral(data: dict = Body(...), db: Session = Depends(get_db),
     db.flush()
     apply_points(db, rtype, int(rid), 'lead_registered', biz_type='referral', biz_id=rf.id,
                  customer_id=cid, referral_id=rf.id, remark=f"登记介绍关系：{customer.name}", user_id=me.id)
+    referrer_name = _referrer_name(db, rtype, int(rid))
+    log_change(
+        db, me.id, 'referrals', 'CREATE',
+        f"登记介绍关系：客户 {customer.name}（ID {cid}），介绍人 {referrer_name}（{rtype}#{rid}），分成比例 {num(share)}%",
+        before=None,
+        after={'customer_id': cid, 'referrer_type': rtype, 'referrer_id': int(rid), 'share_ratio': num(share)},
+        labels={'customer_id': '客户ID', 'referrer_type': '介绍人类型', 'referrer_id': '介绍人ID', 'share_ratio': '分成比例'},
+    )
     db.commit()
     db.refresh(rf)
     return ok({"id": rf.id, "share_ratio": num(rf.share_ratio)}, "介绍关系已登记")
@@ -161,6 +171,13 @@ async def delete_referral(referral_id: int, db: Session = Depends(get_db), me: U
     if not rf:
         raise HTTPException(404, "介绍关系不存在")
     rf.is_deleted = 1
+    log_change(
+        db, me.id, 'referrals', 'DELETE',
+        f"删除介绍关系 #{rf.id}：客户ID {rf.customer_id}，介绍人 {_referrer_name(db, rf.referrer_type, rf.referrer_id)}",
+        before={'is_deleted': 0, 'share_ratio': num(rf.share_ratio)},
+        after={'is_deleted': 1, 'share_ratio': num(rf.share_ratio)},
+        labels={'is_deleted': '是否删除', 'share_ratio': '分成比例'},
+    )
     db.commit()
     return ok(None, "删除成功")
 
@@ -309,9 +326,20 @@ async def adjust_points(data: dict = Body(...), db: Session = Depends(get_db), m
         raise HTTPException(400, "积分值无效")
     if not rid or pts == 0:
         raise HTTPException(400, "介绍人和积分不能为空")
+    before_total = referrer_points_total(db, rtype, int(rid))
     log = PointLog(referrer_type=rtype, referrer_id=int(rid), customer_id=data.get('customer_id'),
                    point_type='manual', points=pts, remark=data.get('remark') or '手工调整', created_by=me.id)
     db.add(log)
+    db.flush()
+    after_total = referrer_points_total(db, rtype, int(rid))
+    log_change(
+        db, me.id, 'referrals', 'UPDATE',
+        f"手工调整积分：介绍人 {_referrer_name(db, rtype, int(rid))}（{rtype}#{rid}），"
+        f"调整 {pts} 分，原因：{log.remark}",
+        before={'points_total': float(before_total), 'adjust': None},
+        after={'points_total': float(after_total), 'adjust': float(pts)},
+        labels={'points_total': '积分总额', 'adjust': '本次调整分值'},
+    )
     db.commit()
     db.refresh(log)
     lv, total = current_level(db, rtype, int(rid))
@@ -429,16 +457,74 @@ async def confirm_commission(cid: int, db: Session = Depends(get_db), me: User =
 @router.post("/commissions/{cid}/settle", response_model=dict)
 async def settle_commission(cid: int, data: dict = Body(default={}), db: Session = Depends(get_db),
                             me: User = Depends(get_me)):
+    """结算提成流水：置为已结算，并在同事务为正金额提成生成待审批付款单（Payout）。
+
+    付款单说明：
+    - 单号按 next_no(db, 'payout') 生成；amount 为提成金额；partner_id 留空（不混用合作方外键）；
+    - extra_json 记录 {"commission_id": c.id} 便于追溯；初始 status='pending'，同时生成审批单，
+      在财务管理付款列表与审批中心均可见，审批通过后自动转为 approved 再标记付款；
+    - 负数冲回流水（amount<=0）仅标记已结算，不生成负金额付款单。
+
+    Args:
+        cid: 提成流水 ID。
+        data: 请求体，可带 settle_voucher（结算凭证号）。
+        db: 数据库会话。
+        me: 当前操作人。
+
+    Returns:
+        dict: 统一响应，data 含提成 id、payout_id、payout_no。
+    """
     c = db.query(CommissionLog).filter(CommissionLog.id == cid).first()
     if not c:
         raise HTTPException(404, "提成流水不存在")
     if c.status != 'confirmed':
         raise HTTPException(400, "只有已确认流水可结算（先确认再结算）")
+    before_snap = {'status': c.status, 'amount': c.amount, 'settle_voucher': c.settle_voucher}
     c.status = 'settled'
     c.settled_at = datetime.now()
     c.settle_voucher = data.get('settle_voucher') or data.get('voucher')
+
+    referrer_name = _referrer_name(db, c.referrer_type, c.referrer_id)
+    amount = Decimal(str(c.amount or 0))
+    payout_id = None
+    payout_no = None
+    if amount > 0:
+        reason_text = f"介绍人提成结算（提成ID #{c.id}，介绍人：{referrer_name}）"
+        payout = Payout(
+            payout_no=next_no(db, 'payout'),
+            amount=amount,
+            payout_date=date.today(),
+            voucher_no=c.settle_voucher or None,
+            reason=reason_text,
+            status='pending',
+            remark=reason_text,
+            extra_json={"commission_id": c.id},
+            created_by=me.id,
+        )
+        db.add(payout)
+        db.flush()
+        # 进入统一审批流：即使当前未配置审批规则也需人工审批（不自动通过），保证付款审批可见可控
+        ap = create_approval(
+            db, 'payout', 'payout', payout.id,
+            f"介绍人提成付款 {payout.payout_no} ¥{amount}",
+            amount=amount,
+            content_json={"payout_no": payout.payout_no, "commission_id": c.id, "reason": payout.reason},
+            applicant=me, auto_approve_if_no_rule=False,
+        )
+        payout.status = 'approved' if ap.status == 'approved' else 'pending'
+        payout_id = payout.id
+        payout_no = payout.payout_no
+
+    after_snap = {'status': c.status, 'amount': c.amount, 'settle_voucher': c.settle_voucher}
+    log_change(
+        db, me.id, 'referrals', 'UPDATE',
+        f"介绍人提成结算：提成ID #{c.id}，介绍人 {referrer_name}，金额 ¥{amount}，"
+        f"生成付款单 {payout_no or '无（非正金额冲回）'}",
+        before=before_snap, after=after_snap,
+        labels={'status': '状态', 'amount': '提成金额', 'settle_voucher': '结算凭证号'},
+    )
     db.commit()
-    return ok({"id": c.id}, "已结算")
+    return ok({"id": c.id, "payout_id": payout_id, "payout_no": payout_no}, "已结算")
 
 
 @router.post("/commissions/{cid}/void", response_model=dict)

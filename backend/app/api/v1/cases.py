@@ -17,7 +17,8 @@ from app.models.operation_log import OperationLog
 from app.models.user import User
 from app.models.customer import Customer
 from app.models.service import Service
-from app.api.common import scope_user_ids, check_scope_by_uid
+from app.api.common import scope_user_ids, check_scope_by_uid, log_change
+from app.services import date_normalize
 
 router = APIRouter()
 
@@ -25,13 +26,13 @@ router = APIRouter()
 STORED_FIELDS = {c[0] for c in CASE_FIELD_SEED} - {'service_days', 'extra'}
 NUMERIC_FIELDS = {'debt_amount', 'repaid_amount'}
 INT_FIELDS = {'collection_count'}
+# 案件字段编码 → 中文名称映射（用于审计日志展示）
+CASE_FIELD_LABELS = {c[0]: c[1] for c in CASE_FIELD_SEED}
+# 乐观并发控制允许的时间容差（秒）
+SYNC_TIME_TOLERANCE_SECONDS = 2.0
 
 
-def get_current_user_id(token: str = Depends(oauth2_scheme)) -> int:
-    payload = decode_token(token)
-    if not payload:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="无效的令牌")
-    return int(payload.get("sub"))
+from app.api.common import get_active_uid as get_current_user_id
 
 
 def _json_value(v: Any) -> Any:
@@ -53,7 +54,7 @@ def case_dict(c: Case) -> dict:
         "court_id": c.court_id,
         "legal_entity_id": c.legal_entity_id,
         "created_at": c.created_at.strftime('%Y-%m-%d %H:%M:%S') if c.created_at else '',
-        "updated_at": c.updated_at.strftime('%Y-%m-%d %H:%M:%S') if c.updated_at else '',
+        "updated_at": c.updated_at.isoformat() if c.updated_at else '',
     })
     return data
 
@@ -79,7 +80,7 @@ async def list_cases(
     keyword: Optional[str] = Query(None, description="模糊搜索：客户/债务人/案件号/法院"),
     source_sheet: Optional[str] = Query(None, description="来源表：主表/待完结/完结表/律所三方"),
     page: int = Query(1, ge=1),
-    page_size: int = Query(20, ge=1, le=200),
+    page_size: int = Query(20, ge=1, le=1000, description="每页数量"),
     db: Session = Depends(get_db),
     current_user_id: int = Depends(get_current_user_id),
 ):
@@ -119,9 +120,11 @@ SOURCE_SHEETS = ('主表', '待完结', '完结表', '律所三方')
 
 
 class SyncPushBody(BaseModel):
-    sheet: str
-    row: int
+    sheet: Optional[str] = None
+    row: Optional[int] = None
     values: dict
+    case_id: Optional[int] = None
+    base_updated_at: Optional[str] = None
 
 
 class SyncNoteBody(BaseModel):
@@ -189,6 +192,9 @@ def _apply_case_values(db: Session, c: Case, values: dict, user: User) -> list:
                         val = int(float(val))
                     except (TypeError, ValueError):
                         raise HTTPException(status_code=400, detail="字段 %s 需要整数，收到：%s" % (key, val))
+            elif key in date_normalize.DATE_FIELDS:
+                # 日期字段写入前统一规范（工作台推来的 2026.09.02 → 2026-09-02）
+                val = date_normalize.normalize_date_str(None if val is None else str(val))
             elif val is None:
                 val = ''
             setattr(c, key, val)
@@ -203,6 +209,9 @@ def _apply_case_values(db: Session, c: Case, values: dict, user: User) -> list:
             raise HTTPException(status_code=400, detail="未知字段：%s" % key)
     c.extra = extra
     c.updated_by = user.id
+    # 显式刷新版本时间：模型虽有 onupdate=func.now()，但同值写入时 SQLAlchemy 可能不发 UPDATE，
+    # 显式赋值可保证每次 push 写入后版本时间可靠前进
+    c.updated_at = datetime.now()
     return changed
 
 
@@ -250,9 +259,16 @@ def grid_cases(db: Session = Depends(get_db),
             q = q.filter(or_(Case.customer_id.in_(cust_ids), Case.service_id.in_(svc_ids),
                              Case.created_by.in_(ids)))
     for c in q.all():
-        ent = sheets.setdefault(c.source_sheet, {"headers": headers, "rows": {}, "row_colors": {}})
+        ent = sheets.setdefault(c.source_sheet, {
+            "headers": headers, "rows": {}, "row_colors": {},
+            "row_ids": {}, "row_versions": {},
+        })
+        rkey = str(c.source_row)
+        # 行号 -> 案件ID / 版本时间并行映射，供工作台 push 携带 case_id 与 base_updated_at 防覆盖
+        ent["row_ids"][rkey] = int(c.id)
+        ent["row_versions"][rkey] = c.updated_at.isoformat() if c.updated_at else None
         if c.row_color:
-            ent.setdefault("row_colors", {})[str(c.source_row)] = c.row_color
+            ent.setdefault("row_colors", {})[rkey] = c.row_color
         row = {}
         for i, (code, _label, computed) in enumerate(cols):
             if computed:
@@ -262,7 +278,7 @@ def grid_cases(db: Session = Depends(get_db),
             if v != '':
                 row[col_letter(i)] = v
         if row:
-            ent["rows"][str(c.source_row)] = row
+            ent["rows"][rkey] = row
     return {"code": 200, "message": "查询成功",
             "data": {"sheets": sheets, "sheets_order": list(SOURCE_SHEETS)}}
 
@@ -306,16 +322,57 @@ def lookup_case(sheet: str, row: int, db: Session = Depends(get_db),
 @router.post("/push", response_model=dict)
 def push_case(body: SyncPushBody, db: Session = Depends(get_db),
               current_user_id: int = Depends(get_current_user_id)):
-    """按来源表 + 行号写字段（工作台上传队列的落库接口）。"""
-    c = _get_case_by_source(db, body.sheet, body.row)
+    """写入案件字段（工作台按 sheet+row 同步；可选 case_id 定位与 base_updated_at 防覆盖）。
+
+    兼容与并发规则：
+    - 提供 case_id 时优先按 Case.id == case_id 且 is_deleted==0 定位，查不到返回 404；
+      未传 case_id 时沿用来源表 + 行号定位（不传新字段时行为与原来完全一致）。
+    - 提供 base_updated_at 时解析 ISO 时间与服务端 updated_at 比较，服务端更新时间比 base
+      晚超过 2 秒容差时返回 HTTP 409 且不覆盖数据。
+    - 权限 check_scope_by_uid 始终执行。
+    """
+    if body.case_id is not None:
+        c = db.query(Case).filter(Case.id == body.case_id, Case.is_deleted == 0).first()
+        if not c:
+            raise HTTPException(status_code=404, detail=f"案件不存在：ID {body.case_id}")
+    else:
+        if body.sheet is None or body.row is None:
+            raise HTTPException(status_code=422, detail="未提供 case_id 时必须提供 sheet 和 row")
+        c = _get_case_by_source(db, body.sheet, body.row)
     check_scope_by_uid(db, current_user_id, 'case', c, '案件')
+
+    if body.base_updated_at:
+        raw_base = body.base_updated_at.strip()
+        try:
+            base_dt = datetime.fromisoformat(raw_base)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="base_updated_at 时间格式无效，请使用 ISO 8601 格式")
+        if base_dt.tzinfo is not None:
+            base_dt = base_dt.astimezone().replace(tzinfo=None)
+        if c.updated_at is not None and (c.updated_at - base_dt).total_seconds() > SYNC_TIME_TOLERANCE_SECONDS:
+            cur_str = c.updated_at.strftime('%Y-%m-%d %H:%M:%S')
+            raise HTTPException(
+                status_code=409,
+                detail=f"服务端现值已更新：当前 updated_at={cur_str}，晚于客户端 base_updated_at={body.base_updated_at}，"
+                       f"为避免覆盖他人修改，请刷新获取服务端现值后重试",
+            )
+
     user = db.query(User).filter(User.id == current_user_id).first()
+    custom_codes = {code for (code,) in db.query(FieldDef.code).filter(
+        FieldDef.entity == 'case', FieldDef.is_system == 0).all()}
+    target_keys = [k for k in (body.values or {}).keys() if k in STORED_FIELDS or k in custom_codes]
+    before_snap = {k: (getattr(c, k, None) if k in STORED_FIELDS else (c.extra or {}).get(k))
+                   for k in target_keys}
     changed = _apply_case_values(db, c, body.values, user)
-    db.add(OperationLog(user_id=current_user_id, username=user.username if user else None,
-                        operation_type='UPDATE', module='cases',
-                        description='工作台写入 %s 第%s行（%s）：%s' % (
-                            body.sheet, body.row, c.customer_name or '', ','.join(changed)),
-                        request_method='POST', status='success'))
+    after_snap = {k: (getattr(c, k, None) if k in STORED_FIELDS else (c.extra or {}).get(k))
+                  for k in target_keys}
+
+    log_sheet = body.sheet if body.sheet is not None else (c.source_sheet or '')
+    log_row = body.row if body.row is not None else c.source_row
+    summary = '工作台写入 %s 第%s行（%s）：%s' % (
+        log_sheet, log_row, c.customer_name or '', ','.join(changed))
+    log_change(db, current_user_id, 'cases', 'UPDATE', summary,
+               before=before_snap, after=after_snap, labels=CASE_FIELD_LABELS)
     db.commit()
     db.refresh(c)
     return {"code": 200, "message": "更新成功",
@@ -372,6 +429,9 @@ async def update_case(case_id: int, body: CaseUpdateBody, db: Session = Depends(
     custom_codes = {code for (code,) in db.query(FieldDef.code).filter(
         FieldDef.entity == 'case', FieldDef.is_system == 0).all()}
     changed = []
+    target_keys = [k for k in (body.values or {}).keys() if k in STORED_FIELDS or k in custom_codes]
+    before_snap = {k: (getattr(c, k, None) if k in STORED_FIELDS else (c.extra or {}).get(k))
+                   for k in target_keys}
     extra = dict(c.extra or {})
     for key, val in (body.values or {}).items():
         if key in STORED_FIELDS:
@@ -391,6 +451,9 @@ async def update_case(case_id: int, body: CaseUpdateBody, db: Session = Depends(
                         val = int(val)
                     except (TypeError, ValueError):
                         raise HTTPException(status_code=400, detail="%s 需要整数" % key)
+            elif key in date_normalize.DATE_FIELDS:
+                # 日期字段写入前统一规范（2026年4月1日 → 2026-04-01）
+                val = date_normalize.normalize_date_str(None if val is None else str(val))
             elif val is None:
                 val = ''
             setattr(c, key, val)
@@ -405,12 +468,13 @@ async def update_case(case_id: int, body: CaseUpdateBody, db: Session = Depends(
             raise HTTPException(status_code=400, detail="未知字段：%s" % key)
     c.extra = extra
     c.updated_by = current_user_id
-    user = db.query(User).filter(User.id == current_user_id).first()
-    db.add(OperationLog(user_id=current_user_id, username=user.username if user else None,
-                        operation_type='UPDATE', module='cases',
-                        description='修改案件 #%s（%s）字段：%s' % (
-                            case_id, c.customer_name or '', ','.join(changed)),
-                        request_method='PUT', status='success'))
+    # 显式刷新版本时间，保证 PUT 修改后 updated_at 一定前进
+    c.updated_at = datetime.now()
+    after_snap = {k: (getattr(c, k, None) if k in STORED_FIELDS else (c.extra or {}).get(k))
+                  for k in target_keys}
+    summary = '修改案件 #%s（%s）字段：%s' % (case_id, c.customer_name or '', ','.join(changed))
+    log_change(db, current_user_id, 'cases', 'UPDATE', summary,
+               before=before_snap, after=after_snap, labels=CASE_FIELD_LABELS)
     db.commit()
     db.refresh(c)
     return {"code": 200, "message": "更新成功", "data": case_dict(c)}

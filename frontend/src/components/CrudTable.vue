@@ -86,7 +86,7 @@
     </el-card>
 
     <el-dialog v-model="dialogVisible" :title="dialogTitle" :width="dialogWidth" destroy-on-close append-to-body>
-      <el-form ref="formRef" :model="form" :rules="rules" :label-width="formLabelWidth">
+      <el-form ref="formRef" :model="form" :rules="rules" :validate-on-rule-change="false" :label-width="formLabelWidth">
         <template v-for="f in visibleFields" :key="f.prop">
           <el-form-item :label="f.label" :prop="f.prop">
             <el-input
@@ -103,6 +103,7 @@
               :min="f.min ?? 0"
               :step="f.step || 1"
               style="width: 100%"
+              @change="handleFieldChange(f, $event)"
             />
             <el-select
               v-else-if="f.type === 'select'"
@@ -113,9 +114,10 @@
               filterable
               clearable
               style="width: 100%"
+              @change="handleFieldChange(f, $event)"
             >
               <el-option
-                v-for="opt in normalizeOptions(f.options)"
+                v-for="opt in normalizeOptions(f.options, form)"
                 :key="opt.value"
                 :label="opt.label"
                 :value="opt.value"
@@ -160,7 +162,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted, watch } from 'vue'
+import { ref, reactive, computed, onMounted, watch, nextTick, unref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
 const props = defineProps({
@@ -209,9 +211,18 @@ const rules = computed(() => {
   return r
 })
 
-const normalizeOptions = (opts) => {
-  if (!opts) return []
-  return opts.map(o => (typeof o === 'object' ? o : { label: String(o), value: o }))
+// 兼容 options 为普通数组、ref/computed 或函数 (formData) => options
+const normalizeOptions = (opts, formData) => {
+  const source = typeof opts === 'function' ? opts(formData) : opts
+  const list = unref(source)
+  if (!Array.isArray(list)) return []
+  return list.map(o => (o !== null && typeof o === 'object' ? o : { label: String(o), value: o }))
+}
+
+// 字段值变更钩子：兼容配置 f.onChange 或 f.change（参数为当前值与表单对象），未配置时不处理
+const handleFieldChange = (f, val) => {
+  const handler = f.onChange || f.change
+  if (typeof handler === 'function') handler(val, form)
 }
 
 const tagLabel = (col, val) => {
@@ -267,6 +278,7 @@ const openCreate = (overrides = {}) => {
   resetForm(overrides)
   dialogTitle.value = '新增'
   dialogVisible.value = true
+  nextTick(() => formRef.value?.clearValidate())
 }
 
 const openEdit = (row) => {
@@ -277,6 +289,7 @@ const openEdit = (row) => {
   })
   dialogTitle.value = '编辑'
   dialogVisible.value = true
+  nextTick(() => formRef.value?.clearValidate())
 }
 
 const handleSubmit = async () => {

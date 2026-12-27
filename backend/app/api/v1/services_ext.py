@@ -62,7 +62,17 @@ def _log(db, stage, action, user_id, content=None):
                            operator_id=user_id, content=content))
 
 
-def _refresh_progress(db, service):
+def _refresh_progress(db: Session, service: Service) -> None:
+    """按有效（叶子）服务节点完成情况重算服务单进度并 flush（随主事务提交）。
+
+    计算口径：剔除仅作周期模板的父节点（repeat_cycle != 'none' 且无父节点），
+    进度 = 已完成节点数 / 有效节点总数 × 100 取整；无有效节点时保留手工 progress 不归零。
+    若所有必填有效节点均已完成且服务未完结/未取消，则同步将服务状态置为 completed。
+
+    Args:
+        db: 数据库会话。
+        service: 待重算进度的服务单 ORM 对象。
+    """
     stages = db.query(ServiceStage).filter(ServiceStage.service_id == service.id).all()
     leaves = [s for s in stages if s.repeat_cycle == 'none' or s.parent_stage_id is not None]
     if leaves:
@@ -156,7 +166,7 @@ async def list_stages(service_id: int, db: Session = Depends(get_db), uid: int =
 
 @router.post("/{service_id}/stages", response_model=dict)
 async def add_stage(service_id: int, data: dict = Body(...), db: Session = Depends(get_db), me: User = Depends(get_me)):
-    _get_service(db, service_id, me)
+    s = _get_service(db, service_id, me)
     if not data.get('name'):
         raise HTTPException(400, "节点名称不能为空")
     max_order = db.query(func.max(ServiceStage.sort_order)).filter(ServiceStage.service_id == service_id).scalar() or 0
@@ -175,6 +185,7 @@ async def add_stage(service_id: int, data: dict = Body(...), db: Session = Depen
     db.add(st)
     db.flush()
     _log(db, st, 'created', me.id, '手动新增节点')
+    _refresh_progress(db, s)
     db.commit()
     db.refresh(st)
     return ok(_stage_dict(db, st), "节点已添加")

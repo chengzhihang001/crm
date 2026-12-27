@@ -74,7 +74,6 @@
     </template>
 
     <template v-else>
-      <div class="hint">规则按审批类型匹配，支持条件 condition_json（如 {"amount_gt": 10000}、{"amount_gte": 5000}）；审批人类型：指定人 / 角色 / 直属主管 / 老板。超时未处理按 escalate_to_id 自动升级。</div>
       <CrudTable
         ref="ruleRef"
         :api="approvalApi.rules"
@@ -270,6 +269,5 @@ onMounted(async () => {
 .toolbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
 .toolbar-left { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .pager { display: flex; justify-content: flex-end; margin-top: 12px; }
-.hint { font-size: 12px; color: #909399; margin: 4px 0 10px; line-height: 1.6; }
 .json-box { margin: 0; font-size: 12px; white-space: pre-wrap; word-break: break-all; background: #f7f7f7; padding: 8px; border-radius: 6px; }
 </style>

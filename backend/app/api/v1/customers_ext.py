@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.api.common import (
-    ok, num, d, get_me, get_uid, notify, log_op, get_rule, apply_data_scope,
+    ok, num, d, get_me, get_uid, notify, log_op, log_change, get_rule, apply_data_scope,
     ensure_in_scope, scope_user_ids,
 )
 from app.utils.textnorm import norm_text, norm_phone
@@ -309,8 +309,10 @@ async def customer_overview(customer_id: int, db: Session = Depends(get_db), uid
             "valid_until": d(rf.valid_until), "is_primary": rf.is_primary, "remark": rf.remark,
         })
 
+    from app.api.v1.attachments import build_signed_upload_url
     attachments = [{
-        "id": a.id, "file_name": a.file_name, "file_url": a.file_url, "file_size": a.file_size,
+        "id": a.id, "file_name": a.file_name, "file_url": build_signed_upload_url(a.file_url),
+        "file_size": a.file_size,
         "entity_type": a.entity_type, "entity_id": a.entity_id, "created_at": d(a.created_at),
     } for a in db.query(Attachment).filter(Attachment.entity_type == 'customer',
                                            Attachment.entity_id == customer_id,
@@ -370,6 +372,13 @@ async def release_customer(customer_id: int, data: dict = Body(default={}), db: 
     c.updated_at = datetime.now()
     db.add(PoolLog(customer_id=c.id, action='release', from_owner_id=old_owner, to_owner_id=None,
                    reason=data.get('reason') or 'manual', operator_id=me.id, remark=data.get('remark')))
+    log_change(
+        db, me.id, 'customers', 'UPDATE',
+        f"释放客户回公海：{c.name}（ID {c.id}）",
+        before={'owner': _user_name(db, old_owner), 'is_in_pool': 0},
+        after={'owner': None, 'is_in_pool': 1},
+        labels={'owner': '原负责人', 'is_in_pool': '是否公海'},
+    )
     db.commit()
     return ok({"id": c.id}, "已释放回公海")
 
@@ -382,6 +391,7 @@ async def assign_customer(customer_id: int, data: dict = Body(...), db: Session 
     if not owner:
         raise HTTPException(404, "接收人不存在")
     old_owner = c.owner_id
+    old_in_pool = c.is_in_pool
     c.owner_id = owner.id
     c.is_in_pool = 0
     c.pool_reason = None
@@ -392,6 +402,13 @@ async def assign_customer(customer_id: int, data: dict = Body(...), db: Session 
                    reason=data.get('reason') or 'assign', operator_id=me.id, remark=data.get('remark')))
     notify(db, owner.id, 'system', f"客户指派给你：{c.name}",
            f"{me.real_name or me.username} 将客户 {c.name} 指派给你，请及时跟进。", 'customer', c.id)
+    log_change(
+        db, me.id, 'customers', 'UPDATE',
+        f"指派客户负责人：{c.name}（ID {c.id}）",
+        before={'owner': _user_name(db, old_owner), 'is_in_pool': old_in_pool},
+        after={'owner': _user_name(db, owner.id), 'is_in_pool': 0},
+        labels={'owner': '负责人', 'is_in_pool': '是否公海'},
+    )
     db.commit()
     return ok({"id": c.id, "owner_id": owner.id}, "指派成功")
 
@@ -414,6 +431,13 @@ async def change_owner(customer_id: int, data: dict = Body(...), db: Session = D
                    reason=data.get('reason') or 'manual', operator_id=me.id, remark=data.get('remark')))
     notify(db, owner.id, 'system', f"客户负责人变更：{c.name}",
            f"{me.real_name or me.username} 将客户 {c.name} 转交给你跟进。", 'customer', c.id)
+    log_change(
+        db, me.id, 'customers', 'UPDATE',
+        f"变更客户负责人：{c.name}（ID {c.id}）",
+        before={'owner': _user_name(db, old_owner)},
+        after={'owner': _user_name(db, owner.id)},
+        labels={'owner': '负责人'},
+    )
     db.commit()
     return ok({"id": c.id, "owner_id": owner.id}, "变更成功")
 

@@ -34,10 +34,11 @@ export const deleteBackup = (id) => {
   })
 }
 
-// 恢复备份
+// 恢复备份（后端要求 confirm=true 二次确认；页面已有确认弹窗）
 export const restoreBackup = (id) => {
   return request({
     url: `/backups/${id}/restore`,
-    method: 'post'
+    method: 'post',
+    params: { confirm: true }
   })
 }

@@ -8,6 +8,32 @@ const request = axios.create({
   timeout: 30000
 })
 
+// 并发刷新共享：多个请求同时 401 时只发起一次刷新（后端刷新令牌为单次轮换）
+let refreshPromise = null
+
+const isAuthEndpoint = (url = '') => (
+  url.includes('/auth/login') || url.includes('/auth/refresh') || url.includes('/auth/logout')
+)
+
+const refreshAccessToken = (userStore) => {
+  if (!userStore.refreshToken) return Promise.resolve(false)
+  if (!refreshPromise) {
+    refreshPromise = axios
+      .post('/api/v1/auth/refresh', { refresh_token: userStore.refreshToken })
+      .then((res) => {
+        const data = res.data?.data
+        if (!data?.access_token) throw new Error('刷新令牌失败')
+        userStore.setToken(data.access_token, data.refresh_token || userStore.refreshToken)
+        return true
+      })
+      .catch(() => false)
+      .finally(() => {
+        refreshPromise = null
+      })
+  }
+  return refreshPromise
+}
+
 // 请求拦截器
 request.interceptors.request.use(
   (config) => {
@@ -25,36 +51,42 @@ request.interceptors.request.use(
 // 响应拦截器
 request.interceptors.response.use(
   (response) => {
-    console.log('响应拦截器 - 原始响应:', response)
     const res = response.data
-    console.log('响应拦截器 - 响应数据:', res)
-    
+
     // 检查是否是标准响应格式 {code, message, data}
     if (res.code !== undefined && res.message !== undefined) {
-      // 标准格式
       if (res.code !== 200) {
-        console.log('响应拦截器 - 业务错误:', res.message)
         ElMessage.error(res.message || '请求失败')
         return Promise.reject(new Error(res.message))
       }
-      console.log('响应拦截器 - 返回data:', res.data)
       return res.data
     }
-    
+
     // 非标准格式（如登录接口直接返回数据）
-    console.log('响应拦截器 - 非标准格式，直接返回')
     return res
   },
-  (error) => {
-    console.error('响应拦截器 - 请求错误:', error)
-    const { response } = error
-    console.error('响应拦截器 - 错误响应:', response)
-    
-    if (response?.status === 401) {
+  async (error) => {
+    const { response, config } = error
+
+    if (response?.status === 401 && config) {
       const userStore = useUserStore()
-      userStore.logout()
-      window.location.href = '/login'
-      ElMessage.error('登录已过期，请重新登录')
+      const url = config.url || ''
+      // 访问令牌过期：用刷新令牌换新令牌后重放原请求（每个请求只重试一次）
+      if (!config._retried && !isAuthEndpoint(url) && userStore.refreshToken) {
+        config._retried = true
+        const refreshed = await refreshAccessToken(userStore)
+        if (refreshed) {
+          config.headers = config.headers || {}
+          config.headers.Authorization = `Bearer ${userStore.token}`
+          return request(config)
+        }
+      }
+      // 刷新失败或属于认证接口：仅清理本地登录态，避免再次调用登出接口造成循环请求
+      userStore.clearToken()
+      if (window.location.pathname !== '/login') {
+        window.location.href = '/login'
+        ElMessage.error('登录已过期，请重新登录')
+      }
     } else if (response?.data?.message) {
       ElMessage.error(response.data.message)
     } else if (response?.data?.detail) {

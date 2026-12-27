@@ -1,191 +1,80 @@
 <template>
   <div class="dashboard">
-    <!-- 欢迎横幅 -->
-    <div class="welcome-banner">
+    <!-- 页头信息 -->
+    <el-card class="welcome-banner" shadow="never">
       <div class="banner-content">
         <div class="banner-text">
-          <h1 class="welcome-title">欢迎回来，{{ userStore.userInfo?.real_name || userStore.userInfo?.username }}</h1>
-          <p class="welcome-subtitle">今天是个好日子，祝您工作愉快！</p>
-        </div>
-        <div class="banner-stats">
-          <div class="mini-stat">
-            <div class="mini-stat-value">{{ statistics.total_customers }}</div>
-            <div class="mini-stat-label">总客户数</div>
-          </div>
-          <div class="mini-stat-divider"></div>
-          <div class="mini-stat">
-            <div class="mini-stat-value">{{ statistics.processing_services }}</div>
-            <div class="mini-stat-label">进行中服务</div>
-          </div>
+          <h2 class="welcome-title">欢迎回来，{{ userStore.userInfo?.real_name || userStore.userInfo?.username }}</h2>
+          <p class="welcome-date">{{ todayText }}</p>
         </div>
       </div>
+    </el-card>
+
+    <!-- 统计卡片：5 张统一结构、同高 -->
+    <div class="statistics-grid">
+      <el-card v-for="card in statCards" :key="card.key" class="stat-card" shadow="never">
+        <div class="stat-card-inner">
+          <div class="stat-card-header">
+            <span class="stat-card-title" :title="card.titleTip || undefined">
+              {{ card.title }}<span v-if="card.titleNote" class="stat-card-title-note">{{ card.titleNote }}</span>
+            </span>
+            <span class="stat-card-icon">
+              <el-icon><component :is="card.icon" /></el-icon>
+            </span>
+          </div>
+          <div class="stat-card-value">{{ card.value }}</div>
+          <!-- 回款卡：主数值与台账回款各自带口径标签，避免误读为同一口径 -->
+          <div v-if="card.ledger" class="stat-card-ledger">
+            <span class="ledger-label">台账登记回款（案件表手填）</span>
+            <span class="ledger-amount">
+              {{ card.ledger.amount }}<span class="ledger-note">未生成收款单</span>
+            </span>
+            <span v-if="card.ledger.hint" class="ledger-hint">{{ card.ledger.hint }}</span>
+          </div>
+          <div v-else class="stat-card-sub">
+            <span>{{ card.subLeft }}</span>
+            <span class="sub-divider"></span>
+            <span>{{ card.subRight }}</span>
+          </div>
+        </div>
+      </el-card>
     </div>
 
-    <!-- 统计卡片 -->
-    <el-row :gutter="20" class="statistics-row">
-      <el-col :span="6">
-        <el-card class="stat-card stat-card-blue">
-          <div class="stat-card-header">
-            <div class="stat-card-title">客户总数</div>
-            <div class="stat-card-icon">
-              <el-icon><User /></el-icon>
-            </div>
-          </div>
-          <div class="stat-card-body">
-            <div class="stat-card-value">{{ statistics.total_customers }}</div>
-            <div class="stat-card-trend">
-              <span class="trend-up">
-                <el-icon><Top /></el-icon>
-                12.5%
-              </span>
-              <span class="trend-label">较上月</span>
-            </div>
-          </div>
-          <div class="stat-card-footer">
-            <div class="stat-card-progress">
-              <el-progress :percentage="78" :show-text="false" :stroke-width="4" color="#667eea" />
-            </div>
-          </div>
-        </el-card>
-      </el-col>
-      <el-col :span="6">
-        <el-card class="stat-card stat-card-green">
-          <div class="stat-card-header">
-            <div class="stat-card-title">进行中服务</div>
-            <div class="stat-card-icon">
-              <el-icon><Service /></el-icon>
-            </div>
-          </div>
-          <div class="stat-card-body">
-            <div class="stat-card-value">{{ statistics.processing_services }}</div>
-            <div class="stat-card-trend">
-              <span class="trend-up">
-                <el-icon><Top /></el-icon>
-                8.2%
-              </span>
-              <span class="trend-label">较上周</span>
-            </div>
-          </div>
-          <div class="stat-card-footer">
-            <div class="stat-card-progress">
-              <el-progress :percentage="65" :show-text="false" :stroke-width="4" color="#10b981" />
-            </div>
-          </div>
-        </el-card>
-      </el-col>
-      <el-col :span="6">
-        <el-card class="stat-card stat-card-orange">
-          <div class="stat-card-header">
-            <div class="stat-card-title">本月成交</div>
-            <div class="stat-card-icon">
-              <el-icon><TrendCharts /></el-icon>
-            </div>
-          </div>
-          <div class="stat-card-body">
-            <div class="stat-card-value">{{ formatMoney(statistics.closed_amount_month) }}</div>
-            <div class="stat-card-trend">
-              <span class="trend-up">
-                <el-icon><Top /></el-icon>
-                23.8%
-              </span>
-              <span class="trend-label">较上月</span>
-            </div>
-          </div>
-          <div class="stat-card-footer">
-            <div class="stat-card-progress">
-              <el-progress :percentage="82" :show-text="false" :stroke-width="4" color="#f59e0b" />
-            </div>
-          </div>
-        </el-card>
-      </el-col>
-      <el-col :span="6">
-        <el-card class="stat-card stat-card-red">
-          <div class="stat-card-header">
-            <div class="stat-card-title">机会金额</div>
-            <div class="stat-card-icon">
-              <el-icon><Money /></el-icon>
-            </div>
-          </div>
-          <div class="stat-card-body">
-            <div class="stat-card-value">{{ formatMoney(statistics.opportunities_amount) }}</div>
-            <div class="stat-card-trend">
-              <span class="trend-down">
-                <el-icon><Bottom /></el-icon>
-                5.1%
-              </span>
-              <span class="trend-label">较上月</span>
-            </div>
-          </div>
-          <div class="stat-card-footer">
-            <div class="stat-card-progress">
-              <el-progress :percentage="45" :show-text="false" :stroke-width="4" color="#ef4444" />
-            </div>
-          </div>
-        </el-card>
-      </el-col>
-    </el-row>
-
     <!-- 图表区域 -->
-    <el-row :gutter="20" class="chart-row">
+    <el-row :gutter="16" class="chart-row">
       <el-col :span="16">
-        <el-card class="chart-card">
+        <el-card class="chart-card" shadow="never">
           <template #header>
-            <div class="card-header">
-              <div class="header-left">
-                <el-icon class="header-icon"><TrendCharts /></el-icon>
-                <span class="header-title">客户增长趋势</span>
-              </div>
-              <el-radio-group v-model="trendPeriod" size="small">
-                <el-radio-button label="7 天" />
-                <el-radio-button label="30 天" />
-                <el-radio-button label="90 天" />
-              </el-radio-group>
-            </div>
+            <span class="header-title">客户新增趋势（近 7 天）</span>
           </template>
           <div ref="trendChart" class="chart-container"></div>
         </el-card>
       </el-col>
       <el-col :span="8">
-        <el-card class="chart-card">
+        <el-card class="chart-card" shadow="never">
           <template #header>
-            <div class="card-header">
-              <div class="header-left">
-                <el-icon class="header-icon"><PieChart /></el-icon>
-                <span class="header-title">客户等级分布</span>
-              </div>
-            </div>
+            <span class="header-title">客户等级分布</span>
           </template>
           <div ref="levelChart" class="chart-container"></div>
         </el-card>
       </el-col>
     </el-row>
 
-    <!-- 底部图表行 -->
-    <el-row :gutter="20" class="chart-row">
+    <el-row :gutter="16" class="chart-row">
       <el-col :span="12">
-        <el-card class="chart-card">
+        <el-card class="chart-card" shadow="never">
           <template #header>
-            <div class="card-header">
-              <div class="header-left">
-                <el-icon class="header-icon"><DataLine /></el-icon>
-                <span class="header-title">业绩完成情况</span>
-              </div>
-            </div>
+            <span class="header-title">客户状态分布</span>
           </template>
-          <div ref="performanceChart" class="chart-container"></div>
+          <div ref="statusChart" class="chart-container"></div>
         </el-card>
       </el-col>
       <el-col :span="12">
-        <el-card class="chart-card">
+        <el-card class="chart-card" shadow="never">
           <template #header>
-            <div class="card-header">
-              <div class="header-left">
-                <el-icon class="header-icon"><MapLocation /></el-icon>
-                <span class="header-title">客户地域分布</span>
-              </div>
-            </div>
+            <span class="header-title">服务单处理概况</span>
           </template>
-          <div ref="mapChart" class="chart-container"></div>
+          <div ref="serviceChart" class="chart-container"></div>
         </el-card>
       </el-col>
     </el-row>
@@ -193,97 +82,167 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted, computed } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import * as echarts from 'echarts'
+import { User, Service, TrendCharts, Money, Wallet } from '@element-plus/icons-vue'
 import { getDashboardData } from '@/api/dashboard'
+import { getPaymentList } from '@/api/payment'
 import { useUserStore } from '@/stores/user'
+import { getCustomerStatusLabel } from '@/constants/customer'
 
 const userStore = useUserStore()
 
 const statistics = ref({
   total_customers: 0,
+  new_customers_today: 0,
+  new_customers_month: 0,
+  total_services: 0,
   processing_services: 0,
+  completed_services_month: 0,
+  total_opportunities: 0,
+  opportunities_amount: 0,
   closed_amount_month: 0,
-  opportunities_amount: 0
+  case_ledger_received: 0
 })
 
-const trendPeriod = ref('7 天')
+// 收款统计（仅有收款查看权限时加载，数据来自收款列表接口汇总字段）
+const paymentStats = ref(null)
+
+const todayText = computed(() => {
+  return new Date().toLocaleDateString('zh-CN', {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+    weekday: 'long'
+  })
+})
+
+/**
+ * 金额格式化：千分位，空值显示 —
+ *
+ * @param {number|string|null|undefined} value 原始金额
+ * @param {number} [minDigits] 最少小数位，回款口径强制两位小数
+ * @returns {string} 形如 ¥4,857,500.00 的展示文本
+ */
+const formatMoney = (value, minDigits = 0) => {
+  if (value === null || value === undefined || value === '') return '—'
+  const n = Number(value)
+  if (!Number.isFinite(n)) return '—'
+  return '¥' + n.toLocaleString('zh-CN', { minimumFractionDigits: minDigits, maximumFractionDigits: 2 })
+}
+
+const monthNewShare = computed(() => {
+  const total = Number(statistics.value.total_customers || 0)
+  if (!total) return '0.0'
+  return (Number(statistics.value.new_customers_month || 0) / total * 100).toFixed(1)
+})
+
+const monthDailyAvg = computed(() => {
+  const day = new Date().getDate() || 1
+  return (Number(statistics.value.new_customers_month || 0) / day).toFixed(1)
+})
+
+// 5 张统计卡统一由同一模板渲染，保证同结构、同高、同字体层级
+const statCards = computed(() => {
+  const s = statistics.value
+  const base = [
+    {
+      key: 'customers',
+      title: '客户总数',
+      icon: User,
+      value: s.total_customers,
+      subLeft: `本月新增 ${s.new_customers_month}`,
+      subRight: `今日新增 ${s.new_customers_today}`
+    },
+    {
+      key: 'processing',
+      title: '进行中服务',
+      icon: Service,
+      value: s.processing_services,
+      subLeft: `累计服务 ${s.total_services}`,
+      subRight: `本月完结 ${s.completed_services_month}`
+    },
+    {
+      key: 'newMonth',
+      title: '本月新增客户',
+      icon: TrendCharts,
+      value: s.new_customers_month,
+      subLeft: `占比 ${monthNewShare.value}%`,
+      subRight: `日均 ${monthDailyAvg.value} 户`
+    },
+    {
+      key: 'opportunity',
+      title: '机会总金额',
+      icon: Money,
+      value: formatMoney(s.opportunities_amount),
+      subLeft: `商机数 ${s.total_opportunities}`,
+      subRight: `本月成交 ${formatMoney(s.closed_amount_month)}`
+    }
+  ]
+  // 第 5 张卡：主数值为「财务实收（收款单已确认）」，
+  // 副行口径为「台账登记回款（案件表手填，未生成收款单）」，二者不累计、不互相替代
+  const confirmedAmount = Number(paymentStats.value?.confirmed_amount ?? 0)
+  const ledgerReceived = Number(s.case_ledger_received ?? 0)
+  base.push({
+    key: 'payment',
+    title: '财务实收',
+    titleNote: '（收款单已确认）',
+    icon: Wallet,
+    titleTip: '主数值为财务已确认的收款单金额；台账登记回款为案件表手填回款，尚未生成收款单；待确认金额见收款列表',
+    value: formatMoney(confirmedAmount, 2),
+    ledger: {
+      amount: formatMoney(ledgerReceived, 2),
+      // 仅在「财务实收为 0 且台账回款大于 0」时提示，属中性说明而非告警
+      hint: confirmedAmount === 0 && ledgerReceived > 0
+        ? '当前暂无已确认收款单，回款以台账登记为准'
+        : ''
+    }
+  })
+  return base
+})
 
 const trendChart = ref(null)
 const levelChart = ref(null)
-const performanceChart = ref(null)
-const mapChart = ref(null)
+const statusChart = ref(null)
+const serviceChart = ref(null)
 let trendChartInstance = null
 let levelChartInstance = null
-let performanceChartInstance = null
-let mapChartInstance = null
+let statusChartInstance = null
+let serviceChartInstance = null
 
-const formatMoney = (value) => {
-  if (!value) return '¥0'
-  return '¥' + parseFloat(value).toLocaleString('zh-CN', { minimumFractionDigits: 0, maximumFractionDigits: 0 })
-}
+const AXIS_COLOR = '#606266'
+const SPLIT_LINE = { lineStyle: { color: '#ebeef5' } }
 
 const initTrendChart = (data) => {
   if (!trendChart.value) return
   trendChartInstance = echarts.init(trendChart.value)
-  
-  const defaultData = [
-    { date: '2024-01', count: 120 },
-    { date: '2024-02', count: 200 },
-    { date: '2024-03', count: 150 },
-    { date: '2024-04', count: 80 },
-    { date: '2024-05', count: 70 },
-    { date: '2024-06', count: 110 },
-    { date: '2024-07', count: 130 }
-  ]
-  
-  const chartData = data && data.length > 0 ? data : defaultData
-  
+  const list = Array.isArray(data) ? data : []
   trendChartInstance.setOption({
-    tooltip: {
-      trigger: 'axis',
-      backgroundColor: 'rgba(255, 255, 255, 0.95)',
-      borderColor: '#e2e8f0',
-      textStyle: { color: '#1e293b' },
-      extraCssText: 'box-shadow: 0 4px 12px rgba(0,0,0,0.1); border-radius: 8px;'
-    },
-    grid: { left: '3%', right: '4%', bottom: '3%', top: '10%', containLabel: true },
+    tooltip: { trigger: 'axis' },
+    grid: { left: 16, right: 24, bottom: 12, top: 24, containLabel: true },
     xAxis: {
       type: 'category',
       boundaryGap: false,
-      data: chartData.map(item => item.date),
-      axisLine: { lineStyle: { color: '#e2e8f0' } },
-      axisLabel: { color: '#64748b' }
+      data: list.map(item => item.date),
+      axisLine: { lineStyle: { color: '#dcdfe6' } },
+      axisLabel: { color: AXIS_COLOR, formatter: (v) => String(v).slice(5) }
     },
     yAxis: {
       type: 'value',
-      axisLine: { show: false },
-      axisTick: { show: false },
-      splitLine: { lineStyle: { color: '#f1f5f9', type: 'dashed' } },
-      axisLabel: { color: '#64748b' }
+      minInterval: 1,
+      splitLine: SPLIT_LINE,
+      axisLabel: { color: AXIS_COLOR }
     },
     series: [{
-      data: chartData.map(item => item.count),
+      name: '新增客户',
+      data: list.map(item => item.count),
       type: 'line',
       smooth: true,
       symbol: 'circle',
-      symbolSize: 8,
-      itemStyle: {
-        color: '#667eea',
-        borderColor: '#fff',
-        borderWidth: 2
-      },
-      areaStyle: {
-        color: {
-          type: 'linear',
-          x: 0, y: 0, x2: 0, y2: 1,
-          colorStops: [
-            { offset: 0, color: 'rgba(102, 126, 234, 0.3)' },
-            { offset: 1, color: 'rgba(102, 126, 234, 0.02)' }
-          ]
-        }
-      },
-      lineStyle: { width: 3 }
+      symbolSize: 6,
+      itemStyle: { color: '#1f7a58' },
+      lineStyle: { width: 2, color: '#1f7a58' },
+      areaStyle: { color: 'rgba(31, 122, 88, 0.08)' }
     }]
   })
 }
@@ -291,205 +250,136 @@ const initTrendChart = (data) => {
 const initLevelChart = (data) => {
   if (!levelChart.value) return
   levelChartInstance = echarts.init(levelChart.value)
-  
-  const defaultData = [
-    { name: 'A 级客户', value: 120 },
-    { name: 'B 级客户', value: 200 },
-    { name: 'C 级客户', value: 150 },
-    { name: 'D 级客户', value: 80 }
-  ]
-  
-  const chartData = data && data.length > 0 
-    ? data.map(item => ({ name: item.level + '级客户', value: item.count }))
-    : defaultData
-  
+  const list = (Array.isArray(data) ? data : []).map(item => ({
+    name: item.level ? `${item.level}级` : '未分级',
+    value: item.count
+  }))
   levelChartInstance.setOption({
-    tooltip: {
-      trigger: 'item',
-      backgroundColor: 'rgba(255, 255, 255, 0.95)',
-      borderColor: '#e2e8f0',
-      textStyle: { color: '#1e293b' },
-      extraCssText: 'box-shadow: 0 4px 12px rgba(0,0,0,0.1); border-radius: 8px;'
-    },
-    legend: {
-      bottom: '0%',
-      left: 'center',
-      textStyle: { color: '#64748b' }
-    },
+    tooltip: { trigger: 'item' },
+    legend: { bottom: 0, left: 'center', textStyle: { color: AXIS_COLOR } },
     series: [{
       type: 'pie',
-      radius: ['45%', '70%'],
-      center: ['50%', '45%'],
-      avoidLabelOverlap: false,
-      itemStyle: {
-        borderRadius: 12,
-        borderColor: '#fff',
-        borderWidth: 3
-      },
+      radius: ['42%', '66%'],
+      center: ['50%', '44%'],
+      itemStyle: { borderColor: '#fff', borderWidth: 2 },
       label: { show: false },
-      emphasis: {
-        label: { 
-          show: true, 
-          fontSize: 16, 
-          fontWeight: 'bold',
-          color: '#1e293b'
-        },
-        itemStyle: {
-          shadowBlur: 10,
-          shadowOffsetX: 0,
-          shadowColor: 'rgba(0, 0, 0, 0.2)'
-        }
-      },
-      data: chartData.map((item, index) => ({
+      emphasis: { label: { show: true, fontSize: 14, fontWeight: 600, color: '#303133' } },
+      data: list.map((item, index) => ({
         ...item,
-        itemStyle: {
-          color: ['#667eea', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6'][index % 5]
-        }
+        itemStyle: { color: ['#1f7a58', '#62a28a', '#d9a441', '#8fbdae', '#909399'][index % 5] }
       }))
     }]
   })
 }
 
-const initPerformanceChart = () => {
-  if (!performanceChart.value) return
-  performanceChartInstance = echarts.init(performanceChart.value)
-  
-  performanceChartInstance.setOption({
-    tooltip: {
-      trigger: 'axis',
-      axisPointer: { type: 'shadow' },
-      backgroundColor: 'rgba(255, 255, 255, 0.95)',
-      borderColor: '#e2e8f0',
-      textStyle: { color: '#1e293b' }
-    },
-    grid: { left: '3%', right: '4%', bottom: '3%', top: '10%', containLabel: true },
+const initStatusChart = (data) => {
+  if (!statusChart.value) return
+  statusChartInstance = echarts.init(statusChart.value)
+  // 合并同一中文名称（如历史 potential 与标准 lead 均归为线索）
+  const merged = {}
+  ;(Array.isArray(data) ? data : []).forEach(item => {
+    const label = getCustomerStatusLabel(item.status)
+    merged[label] = (merged[label] || 0) + Number(item.count || 0)
+  })
+  const names = Object.keys(merged)
+  statusChartInstance.setOption({
+    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+    grid: { left: 16, right: 24, bottom: 12, top: 24, containLabel: true },
     xAxis: {
       type: 'category',
-      data: ['周一', '周二', '周三', '周四', '周五', '周六', '周日'],
-      axisLine: { lineStyle: { color: '#e2e8f0' } },
-      axisLabel: { color: '#64748b' }
+      data: names,
+      axisLine: { lineStyle: { color: '#dcdfe6' } },
+      axisLabel: { color: AXIS_COLOR }
     },
     yAxis: {
       type: 'value',
-      axisLine: { show: false },
-      axisTick: { show: false },
-      splitLine: { lineStyle: { color: '#f1f5f9', type: 'dashed' } },
-      axisLabel: { color: '#64748b' }
+      minInterval: 1,
+      splitLine: SPLIT_LINE,
+      axisLabel: { color: AXIS_COLOR }
     },
-    series: [
-      {
-        name: '目标业绩',
-        type: 'bar',
-        data: [100, 120, 100, 140, 130, 110, 150],
-        itemStyle: {
-          color: {
-            type: 'linear',
-            x: 0, y: 0, x2: 0, y2: 1,
-            colorStops: [
-              { offset: 0, color: 'rgba(102, 126, 234, 0.8)' },
-              { offset: 1, color: 'rgba(102, 126, 234, 0.3)' }
-            ]
-          }
-        },
-        barWidth: 20,
-        borderRadius: [8, 8, 0, 0]
-      },
-      {
-        name: '实际业绩',
-        type: 'bar',
-        data: [80, 110, 90, 130, 120, 100, 140],
-        itemStyle: {
-          color: {
-            type: 'linear',
-            x: 0, y: 0, x2: 0, y2: 1,
-            colorStops: [
-              { offset: 0, color: 'rgba(16, 185, 129, 0.8)' },
-              { offset: 1, color: 'rgba(16, 185, 129, 0.3)' }
-            ]
-          }
-        },
-        barWidth: 20,
-        borderRadius: [8, 8, 0, 0]
-      }
-    ]
+    series: [{
+      name: '客户数',
+      type: 'bar',
+      barMaxWidth: 40,
+      itemStyle: { color: '#1f7a58', borderRadius: [2, 2, 0, 0] },
+      data: names.map(k => merged[k])
+    }]
   })
 }
 
-const initMapChart = () => {
-  if (!mapChart.value) return
-  mapChartInstance = echarts.init(mapChart.value)
-
-  // 原百度地图 GeoJSON 已失效，改为地域分布柱状图（无需外部地图数据）
-  mapChartInstance.setOption({
-    tooltip: {
-      trigger: 'axis',
-      axisPointer: { type: 'shadow' },
-      backgroundColor: 'rgba(255, 255, 255, 0.95)',
-      borderColor: '#e2e8f0',
-      textStyle: { color: '#1e293b' }
-    },
-    grid: { left: 16, right: 24, top: 20, bottom: 16, containLabel: true },
+const initServiceChart = () => {
+  if (!serviceChart.value) return
+  serviceChartInstance = echarts.init(serviceChart.value)
+  const s = statistics.value
+  serviceChartInstance.setOption({
+    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+    grid: { left: 16, right: 24, bottom: 12, top: 24, containLabel: true },
     xAxis: {
       type: 'category',
-      data: ['北京', '上海', '广东', '浙江', '江苏'],
-      axisLine: { lineStyle: { color: '#e2e8f0' } },
-      axisLabel: { color: '#64748b' }
+      data: ['累计服务单', '进行中服务', '本月完结服务'],
+      axisLine: { lineStyle: { color: '#dcdfe6' } },
+      axisLabel: { color: AXIS_COLOR }
     },
     yAxis: {
       type: 'value',
-      splitLine: { lineStyle: { color: '#f1f5f9' } },
-      axisLabel: { color: '#64748b' }
+      minInterval: 1,
+      splitLine: SPLIT_LINE,
+      axisLabel: { color: AXIS_COLOR }
     },
     series: [{
+      name: '服务单数',
       type: 'bar',
-      barWidth: 24,
-      itemStyle: {
-        borderRadius: [6, 6, 0, 0],
-        color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-          { offset: 0, color: '#7dd3fc' },
-          { offset: 1, color: '#0369a1' }
-        ])
-      },
-      data: [500, 600, 800, 400, 450]
+      barMaxWidth: 56,
+      itemStyle: { color: '#3f8f70', borderRadius: [2, 2, 0, 0] },
+      data: [s.total_services, s.processing_services, s.completed_services_month]
     }]
   })
 }
 
 const loadData = async () => {
+  const tasks = [getDashboardData()]
+  if (userStore.can('payment:view')) {
+    tasks.push(getPaymentList({ page: 1, page_size: 1 }).catch(() => null))
+  }
   try {
-    const res = await getDashboardData()
+    const [res, payRes] = await Promise.all(tasks)
     if (res) {
-      statistics.value = res.statistics || statistics.value
+      statistics.value = { ...statistics.value, ...(res.statistics || {}) }
       initTrendChart(res.trends?.customer_trend || [])
       initLevelChart(res.distribution?.customer_level || [])
-      initPerformanceChart()
-      initMapChart()
+      initStatusChart(res.distribution?.customer_status || [])
+    }
+    if (payRes?.statistics) {
+      paymentStats.value = payRes.statistics
     }
   } catch (error) {
-    console.error('加载 Dashboard 数据失败:', error)
-    // 加载失败时显示默认数据
+    console.warn('加载首页统计数据失败:', error)
     initTrendChart([])
     initLevelChart([])
-    initPerformanceChart()
-    initMapChart()
+    initStatusChart([])
+  } finally {
+    initServiceChart()
   }
+}
+
+const handleResize = () => {
+  trendChartInstance?.resize()
+  levelChartInstance?.resize()
+  statusChartInstance?.resize()
+  serviceChartInstance?.resize()
 }
 
 onMounted(() => {
   loadData()
-  window.addEventListener('resize', () => {
-    trendChartInstance?.resize()
-    levelChartInstance?.resize()
-    performanceChartInstance?.resize()
-    mapChartInstance?.resize()
-  })
+  window.addEventListener('resize', handleResize)
 })
 
 onUnmounted(() => {
+  window.removeEventListener('resize', handleResize)
   trendChartInstance?.dispose()
   levelChartInstance?.dispose()
-  performanceChartInstance?.dispose()
-  mapChartInstance?.dispose()
+  statusChartInstance?.dispose()
+  serviceChartInstance?.dispose()
 })
 </script>
 
@@ -498,305 +388,201 @@ onUnmounted(() => {
   padding: 0;
 }
 
-/* 欢迎横幅 */
 .welcome-banner {
-  margin-bottom: 24px;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  border-radius: 16px;
-  padding: 24px 32px;
-  box-shadow: 0 10px 30px rgba(102, 126, 234, 0.3);
-  position: relative;
-  overflow: hidden;
+  margin-bottom: 16px;
+  background: #ffffff;
+  border: 1px solid #e4e7ed;
+  border-radius: 4px;
+  box-shadow: none;
 }
 
-.welcome-banner::before {
-  content: '';
-  position: absolute;
-  top: -50%;
-  right: -10%;
-  width: 300px;
-  height: 300px;
-  background: rgba(255, 255, 255, 0.1);
-  border-radius: 50%;
-}
-
-.welcome-banner::after {
-  content: '';
-  position: absolute;
-  bottom: -30%;
-  left: 5%;
-  width: 200px;
-  height: 200px;
-  background: rgba(255, 255, 255, 0.08);
-  border-radius: 50%;
+.welcome-banner :deep(.el-card__body) {
+  padding: 16px 20px;
 }
 
 .banner-content {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  position: relative;
-  z-index: 1;
-}
-
-.banner-text {
-  flex: 1;
 }
 
 .welcome-title {
-  font-size: 28px;
-  font-weight: 700;
-  color: #fff;
-  margin: 0 0 8px 0;
-  letter-spacing: 0.5px;
+  font-size: 18px;
+  font-weight: 600;
+  color: #303133;
+  margin: 0 0 4px 0;
 }
 
-.welcome-subtitle {
-  font-size: 14px;
-  color: rgba(255, 255, 255, 0.9);
+.welcome-date {
+  font-size: 13px;
+  color: #606266;
   margin: 0;
 }
 
-.banner-stats {
-  display: flex;
-  align-items: center;
-  gap: 24px;
-  background: rgba(255, 255, 255, 0.15);
-  padding: 16px 24px;
-  border-radius: 12px;
-  backdrop-filter: blur(10px);
+/* 5 张统计卡等宽同高网格 */
+.statistics-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 20px;
 }
 
-.mini-stat {
-  text-align: center;
-}
-
-.mini-stat-value {
-  font-size: 32px;
-  font-weight: 700;
-  color: #fff;
-  line-height: 1;
-  margin-bottom: 4px;
-}
-
-.mini-stat-label {
-  font-size: 12px;
-  color: rgba(255, 255, 255, 0.8);
-}
-
-.mini-stat-divider {
-  width: 1px;
-  height: 40px;
-  background: rgba(255, 255, 255, 0.3);
-}
-
-/* 统计卡片行 */
-.statistics-row {
-  margin-bottom: 24px;
-}
-
-/* 统计卡片 */
+/* 回款卡需容纳两行口径说明，5 张卡统一高度避免高度参差 */
 .stat-card {
-  border: none;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
-  transition: all 0.3s ease;
-  overflow: hidden;
-  height: 180px;
+  height: 152px;
+  border: 1px solid #e4e7ed;
+  border-radius: 4px;
+  box-shadow: none;
+  background: #ffffff;
 }
 
-.stat-card:hover {
-  transform: translateY(-4px);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+.stat-card :deep(.el-card__body) {
+  height: 100%;
+  padding: 14px 16px;
+}
+
+.stat-card-inner {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
 }
 
 .stat-card-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 16px 20px;
-  border-bottom: 1px solid rgba(0, 0, 0, 0.05);
 }
 
 .stat-card-title {
-  font-size: 14px;
-  font-weight: 600;
-  color: #64748b;
-  margin: 0;
+  font-size: 13px;
+  font-weight: 400;
+  color: #606266;
+}
+
+/* 标题补充口径说明（如「（收款单已确认）」），换行显示为次要文字 */
+.stat-card-title-note {
+  display: block;
+  font-size: 11px;
+  line-height: 1.1;
+  color: #909399;
 }
 
 .stat-card-icon {
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
+  width: 32px;
+  height: 32px;
+  border-radius: 4px;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 20px;
-  color: #fff;
-}
-
-.stat-card-blue .stat-card-icon {
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  box-shadow: 0 4px 12px rgba(102, 126, 234, 0.3);
-}
-
-.stat-card-green .stat-card-icon {
-  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
-  box-shadow: 0 4px 12px rgba(16, 185, 129, 0.3);
-}
-
-.stat-card-orange .stat-card-icon {
-  background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
-  box-shadow: 0 4px 12px rgba(245, 158, 11, 0.3);
-}
-
-.stat-card-red .stat-card-icon {
-  background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
-  box-shadow: 0 4px 12px rgba(239, 68, 68, 0.3);
-}
-
-.stat-card-body {
-  padding: 16px 20px;
+  font-size: 18px;
+  color: #1f7a58;
+  background: #eaf4ef;
 }
 
 .stat-card-value {
-  font-size: 32px;
-  font-weight: 700;
-  color: #1e293b;
-  line-height: 1;
-  margin-bottom: 12px;
+  font-size: 26px;
+  font-weight: 600;
+  color: #303133;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.stat-card-trend {
+.stat-card-sub {
   display: flex;
   align-items: center;
   gap: 8px;
+  font-size: 12px;
+  color: #606266;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.sub-divider {
+  width: 1px;
+  height: 11px;
+  background: #dcdfe6;
+  flex-shrink: 0;
+}
+
+/* 回款卡口径区：标签在上、金额在下，两行小字说明，保持与统计卡同高 */
+.stat-card-ledger {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  line-height: 1.2;
+  overflow: hidden;
+}
+
+.ledger-label {
+  font-size: 11px;
+  color: #606266;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ledger-amount {
   font-size: 13px;
+  font-weight: 500;
+  color: #303133;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.trend-up {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  color: #10b981;
-  font-weight: 600;
+.ledger-note {
+  margin-left: 6px;
+  font-size: 10px;
+  font-weight: 400;
+  color: #909399;
 }
 
-.trend-down {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  color: #ef4444;
-  font-weight: 600;
+.ledger-hint {
+  margin-top: 2px;
+  font-size: 10px;
+  line-height: 1.15;
+  color: #909399;
+  /* 提示文案换行时上下行长度均衡，避免末行只剩一个字 */
+  text-wrap: balance;
 }
 
-.trend-label {
-  color: #94a3b8;
-}
-
-.stat-card-footer {
-  padding: 0 20px 16px 20px;
-}
-
-.stat-card-progress {
-  height: 4px;
-}
-
-/* 图表卡片行 */
 .chart-row {
-  margin-bottom: 24px;
+  margin-bottom: 16px;
 }
 
 .chart-card {
-  border: none;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
-  transition: all 0.3s ease;
-}
-
-.chart-card:hover {
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
-}
-
-.chart-card :deep(.el-card__header) {
-  background: linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%);
-  border-bottom: 1px solid #e2e8f0;
-  padding: 16px 20px;
-}
-
-.card-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.header-left {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.header-icon {
-  font-size: 18px;
-  color: #667eea;
+  border: 1px solid #e4e7ed;
+  border-radius: 4px;
+  box-shadow: none;
 }
 
 .header-title {
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 600;
-  color: #1e293b;
+  color: #303133;
 }
 
 .chart-container {
-  height: 320px;
-  padding: 16px;
+  height: 300px;
 }
 
-/* 响应式设计 */
-@media (max-width: 1200px) {
-  .welcome-banner {
-    padding: 20px 24px;
+@media (max-width: 1400px) {
+  .stat-card-sub {
+    font-size: 11px;
+    gap: 5px;
   }
-  
-  .welcome-title {
-    font-size: 24px;
-  }
-  
-  .banner-stats {
-    display: none;
-  }
-  
-  .stat-card {
-    height: auto;
-  }
-  
-  .chart-container {
-    height: 280px;
+
+  .stat-card-value {
+    font-size: 22px;
   }
 }
 
-@media (max-width: 768px) {
-  .welcome-banner {
-    padding: 16px 20px;
-  }
-  
-  .welcome-title {
-    font-size: 20px;
-  }
-  
-  .welcome-subtitle {
-    font-size: 13px;
-  }
-  
-  .statistics-row {
-    margin-bottom: 16px;
-  }
-  
-  .chart-row {
-    margin-bottom: 16px;
-  }
-  
-  .chart-container {
-    height: 240px;
+@media (max-width: 1100px) {
+  .statistics-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 </style>

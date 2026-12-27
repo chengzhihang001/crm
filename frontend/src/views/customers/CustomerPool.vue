@@ -79,14 +79,17 @@
             <el-tag v-else type="success">个人</el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="level" label="等级" width="80">
+        <el-table-column prop="level" label="等级" width="80" align="center">
           <template #default="{ row }">
-            <el-tag :type="getLevelType(row.level)">{{ row.level }}级</el-tag>
+            <el-tag v-if="row.level" size="small" :type="getLevelType(row.level)">{{ row.level }}级</el-tag>
+            <span v-else>—</span>
           </template>
         </el-table-column>
         <el-table-column prop="contact_name" label="联系人" width="120" />
         <el-table-column prop="contact_phone" label="联系电话" width="140" />
-        <el-table-column prop="source" label="来源" width="120" />
+        <el-table-column prop="source" label="来源" width="120">
+          <template #default="{ row }">{{ sourceText(row.source) }}</template>
+        </el-table-column>
         <el-table-column prop="created_at" label="入池时间" width="160">
           <template #default="{ row }">
             {{ formatDate(row.created_at) }}
@@ -262,6 +265,8 @@ const handlePageChange = (page) => {
 }
 
 // 工具函数
+const sourceText = (s) => ({ website: '官网', phone: '电话', referral: '转介绍', exhibition: '展会', other: '其他' }[s] || s || '—')
+
 const getLevelType = (level) => {
   const map = { A: 'danger', B: 'warning', C: 'info' }
   return map[level] || 'info'
@@ -279,7 +284,7 @@ onMounted(() => {
 
 <style scoped>
 .customer-pool {
-  padding: 20px;
+  padding: 0;
 }
 
 .search-card {

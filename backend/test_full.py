@@ -341,12 +341,26 @@ def main():
         cid0 = earn[0]["id"]
         r = api("POST", f"/referrals/commissions/{cid0}/confirm")
         check("提成确认", r.status_code == 200 and j(r)["data"]["id"] == cid0)
+        # 结算前记录已审批/已付款口径的付款汇总，用于核对新增“待审批”提成付款不提前计入
+        total_payout_before_settle = j(api("GET", "/finance/summary"))["data"]["total_payout"]
         r = api("POST", f"/referrals/commissions/{cid0}/settle", json={"settle_voucher": "自测打款001"})
         check("提成结算（留凭证号）", r.status_code == 200 and j(r)["data"]["id"] == cid0)
         r = api("GET", "/referrals/commissions?status=settled&limit=50")
         settled_row = next((c for c in j(r)["data"]["items"] if c["id"] == cid0), None)
         check("提成流水状态=settled 且凭证号已落库", settled_row and settled_row["status"] == "settled"
               and settled_row["settle_voucher"] == "自测打款001")
+
+        # 提成结算联动生成待审批付款单（含新增提成待付款，但审批前不进入 total_payout）
+        r = api("GET", "/finance/payouts?keyword=" + "介绍人提成结算" + "&page_size=50")
+        comm_payouts = [p for p in j(r)["data"]["items"] if f"提成ID #{cid0}" in (p.get("reason") or "")]
+        check("提成结算自动生成付款单（待审批 pending，金额=提成额，不占用 partner_id）",
+              bool(comm_payouts) and comm_payouts[0]["status"] == "pending"
+              and comm_payouts[0]["amount"] == 1000 and comm_payouts[0]["partner_id"] is None,
+              comm_payouts)
+        total_payout_after_settle = j(api("GET", "/finance/summary"))["data"]["total_payout"]
+        check("提成待审批付款单在未审批前不计入 finance/summary 已付款汇总",
+              total_payout_after_settle == total_payout_before_settle,
+              f"{total_payout_before_settle} -> {total_payout_after_settle}")
 
         r = api("GET", f"/referrals/portal/my?partner_id={partner_id}")
         portal = j(r)["data"]
@@ -542,9 +556,10 @@ def main():
                 files={"file": ("客户合同扫描件.txt", b"contract content", "text/plain")})
         att2 = j(r)["data"]
         ids["attachment2"] = att2["id"]
-        check("客户附件上传（统一附件）", att2["file_url"].startswith("/uploads/customer/"))
+        check("客户附件上传（统一附件签名 URL）",
+              att2["file_url"].startswith("/uploads/customer/") and "exp=" in att2["file_url"] and "sign=" in att2["file_url"])
         rr = requests.get("http://127.0.0.1:8008" + att2["file_url"])
-        check("附件静态地址可访问", rr.status_code == 200 and rr.content == b"contract content")
+        check("附件签名地址可访问", rr.status_code == 200 and rr.content == b"contract content")
         r = api("GET", f"/attachments?entity_type=customer&entity_id={cust_id}")
         check("附件列表", len(j(r)["data"]) == 1)
         r = api("DELETE", f"/attachments/{att2['id']}")
@@ -574,6 +589,26 @@ def main():
             cu = f"SELECT id FROM customers WHERE name LIKE :m"
             sv = f"SELECT id FROM services WHERE name LIKE :m OR customer_id IN (SELECT id FROM customers WHERE name LIKE :m)"
             pays = f"SELECT id FROM payments WHERE customer_id IN (SELECT id FROM customers WHERE name LIKE :m)"
+            # 先找出本次测试提成结算自动生成的付款单及其审批单，一并清理
+            comm_rows = db.execute(q(
+                "SELECT id FROM commission_logs WHERE customer_id IN (SELECT id FROM customers WHERE name LIKE :m) "
+                "OR referrer_id IN (SELECT id FROM partners WHERE name LIKE :m)"), {"m": "自测%"}).fetchall()
+            comm_id_set = {r[0] for r in comm_rows}
+            extra_payout_ids = []
+            if comm_id_set:
+                for pid_, ej in db.execute(q(
+                        "SELECT id, extra_json FROM payouts WHERE reason LIKE '介绍人提成结算%'")).fetchall():
+                    try:
+                        parsed_ej = json.loads(ej) if isinstance(ej, str) else (ej or {})
+                        cid_in = parsed_ej.get('commission_id')
+                    except (TypeError, ValueError):
+                        cid_in = None
+                    if cid_in in comm_id_set:
+                        extra_payout_ids.append(pid_)
+            for pid_ in extra_payout_ids:
+                db.execute(q("DELETE FROM approvals WHERE biz_type='payout' AND biz_id=:pid"), {"pid": pid_})
+                db.execute(q("DELETE FROM payouts WHERE id=:pid"), {"pid": pid_})
+            db.execute(q("DELETE FROM commission_rules WHERE name LIKE :m"), {"m": "自测%"})
             db.execute(q("DELETE FROM commission_logs WHERE customer_id IN (SELECT id FROM customers WHERE name LIKE :m) "
                          "OR referrer_id IN (SELECT id FROM partners WHERE name LIKE :m)"), {"m": "自测%"})
             db.execute(q("DELETE FROM point_logs WHERE customer_id IN (SELECT id FROM customers WHERE name LIKE :m) "

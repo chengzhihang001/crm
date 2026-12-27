@@ -13,7 +13,7 @@ from app.models.payment import Payment, PaymentPlan, PaymentReminder
 from app.models.customer import Customer
 from app.models.opportunity import Contract
 from app.models.user import User
-from app.api.common import scope_user_ids, check_scope_by_uid, d
+from app.api.common import scope_user_ids, check_scope_by_uid, d, log_change
 from app.utils.excel import xlsx_response
 from app.schemas import (
     PaymentCreate, PaymentUpdate, PaymentResponse, PaymentListResponse,
@@ -25,15 +25,7 @@ from app.schemas import (
 router = APIRouter()
 
 
-def get_current_user_id(token: str = Depends(oauth2_scheme)) -> int:
-    """获取当前用户ID"""
-    payload = decode_token(token)
-    if not payload:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="无效的令牌"
-        )
-    return int(payload.get("sub"))
+from app.api.common import get_active_uid as get_current_user_id
 
 
 @router.get("", response_model=dict)
@@ -212,6 +204,15 @@ async def create_payment(
     )
     
     db.add(payment)
+    db.flush()
+    log_change(
+        db, current_user_id, '收款管理', 'CREATE',
+        f"登记收款 {payment.payment_no} 金额 {data.amount}，客户：{customer.name}，"
+        f"支付方式：{data.payment_method or '-'}",
+        before=None,
+        after={'amount': data.amount, 'customer': customer.name, 'payment_method': data.payment_method},
+        labels={'amount': '金额', 'customer': '客户', 'payment_method': '支付方式'},
+    )
     db.commit()
     db.refresh(payment)
     

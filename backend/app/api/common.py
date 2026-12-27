@@ -2,10 +2,15 @@
 API 公共工具：当前用户、统一响应、自动编号、数据范围、站内通知/提醒、操作日志
 （主表定稿新增模块共用）
 """
-from datetime import datetime, timedelta
+import json
+import logging
+from datetime import date, datetime, timedelta
 from decimal import Decimal
+from typing import Any, Optional
 from fastapi import Depends, HTTPException, status
 from sqlalchemy import or_
+from sqlalchemy.dialects.mysql import insert as mysql_insert
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -23,17 +28,42 @@ DEFAULT_PREFIX = {
 
 
 def get_uid(token: str = Depends(oauth2_scheme)) -> int:
-    """从 token 取当前用户ID"""
+    """从 access token 取当前用户ID（refresh 令牌与已吊销令牌一律拒绝）"""
     payload = decode_token(token)
     if not payload:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="无效的令牌")
     return int(payload.get("sub"))
 
 
-def get_me(db: Session = Depends(get_db), uid: int = Depends(get_uid)) -> User:
+def get_active_uid(token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)) -> int:
+    """校验令牌与账号状态后返回当前用户ID：不存在/已删除返回 401，已禁用返回 403。
+
+    Args:
+        token: Bearer 访问令牌。
+        db: 数据库会话。
+
+    Returns:
+        int: 当前登录用户 ID。
+    """
+    payload = decode_token(token)
+    if not payload:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="无效的令牌")
+    uid = int(payload.get("sub"))
     user = db.query(User).filter(User.id == uid, User.is_deleted == 0).first()
     if not user:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="用户不存在")
+    if user.status != 1:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="用户已被禁用")
+    return uid
+
+
+def get_me(db: Session = Depends(get_db), uid: int = Depends(get_uid)) -> User:
+    """获取当前登录用户；账号不存在返回 401，已禁用返回 403。"""
+    user = db.query(User).filter(User.id == uid, User.is_deleted == 0).first()
+    if not user:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="用户不存在")
+    if user.status != 1:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="用户已被禁用")
     return user
 
 
@@ -91,24 +121,40 @@ def parse_date(v):
 
 
 def next_no(db: Session, seq_key: str) -> str:
-    """自动编号：前缀 + YYYYMMDD + '-' + 流水号（前缀从字典 code_prefix 取，可后台改）"""
+    """自动编号：前缀 + YYYYMMDD + '-' + 流水号（前缀从字典 code_prefix 取，可后台改）。
+
+    并发安全：使用 MySQL 原子 UPSERT（INSERT ... ON DUPLICATE KEY UPDATE current_value =
+    current_value + 1），由 (seq_key, period_key) 唯一索引保证同一序列串行递增，
+    避免“先查后改”导致的重复编号与间隙锁死锁。
+
+    Args:
+        db: 数据库会话（由调用方负责提交事务）。
+        seq_key: 编号序列键。
+
+    Returns:
+        str: 业务编号，例如 KH20261226-001。
+    """
     p = db.query(DictItem).filter(
         DictItem.dict_type == 'code_prefix', DictItem.code == seq_key,
         DictItem.is_deleted == 0, DictItem.status == 1
     ).first()
     prefix = p.label if p else DEFAULT_PREFIX.get(seq_key, seq_key[:2].upper())
     period = datetime.now().strftime('%Y%m%d')
-    seq = db.query(CodeSequence).filter(
+    table = CodeSequence.__table__
+    # 原子递增：不存在则插入 current_value=1，存在则在最新值基础上 +1
+    stmt = mysql_insert(CodeSequence).values(
+        seq_key=seq_key, prefix=prefix, period_key=period, current_value=1, pad_width=3,
+    ).on_duplicate_key_update(
+        current_value=table.c.current_value + 1,
+        prefix=prefix,
+    )
+    db.execute(stmt)
+    row = db.query(CodeSequence.current_value, CodeSequence.pad_width).filter(
         CodeSequence.seq_key == seq_key, CodeSequence.period_key == period
     ).first()
-    if not seq:
-        seq = CodeSequence(seq_key=seq_key, prefix=prefix, period_key=period,
-                           current_value=0, pad_width=3)
-        db.add(seq)
-    seq.current_value = int(seq.current_value or 0) + 1
-    seq.prefix = prefix
-    db.flush()
-    return f"{prefix}{period}-{seq.current_value:0{seq.pad_width or 3}d}"
+    value = int(row[0]) if row and row[0] is not None else 1
+    pad_width = int(row[1] or 3) if row else 3
+    return f"{prefix}{period}-{value:0{pad_width}d}"
 
 
 def get_rule(db: Session, key: str, default: int = 0) -> int:
@@ -401,3 +447,149 @@ def log_op(db: Session, user: User, module: str, description: str, operation_typ
         db.flush()
     except Exception:
         pass
+
+
+logger = logging.getLogger(__name__)
+
+# 审计日志中绝不出现在变更明细里的敏感字段关键词（小写匹配）
+_SENSITIVE_FIELD_KEYWORDS = ('password', '密码', 'passwd', 'secret', 'token')
+# 单个值在审计描述中的最大展示长度
+_LOG_VALUE_MAX_LEN = 80
+
+
+def _is_sensitive_log_key(key: str) -> bool:
+    """判断字段键名是否为密码/令牌等敏感字段。"""
+    low = str(key).lower()
+    return any(word in low for word in _SENSITIVE_FIELD_KEYWORDS)
+
+
+def _format_log_value(key: str, value: Any, max_len: int = _LOG_VALUE_MAX_LEN) -> str:
+    """将字段值格式化为可读的审计文本（手机号脱敏并截断）。"""
+    if value is None:
+        return '（空）'
+    if isinstance(value, datetime):
+        text = value.strftime('%Y-%m-%d %H:%M:%S')
+    elif isinstance(value, date):
+        text = value.strftime('%Y-%m-%d')
+    elif isinstance(value, bool):
+        text = 'True' if value else 'False'
+    elif isinstance(value, Decimal):
+        text = format(value.normalize(), 'f')
+    elif isinstance(value, (dict, list, tuple)):
+        text = json.dumps(value, ensure_ascii=False, sort_keys=True, default=str)
+    else:
+        text = str(value)
+    low_key = str(key).lower()
+    compact_digits = text.strip().replace(' ', '').replace('-', '')
+    if ('phone' in low_key or '电话' in str(key) or '手机' in str(key)) and compact_digits.isdigit() and len(compact_digits) >= 7:
+        text = f"{compact_digits[:3]}****{compact_digits[-4:]}"
+    if len(text) > max_len:
+        text = text[:max_len - 1] + '…'
+    return text
+
+
+def _compare_log_value(value: Any) -> str:
+    """生成用于比较值是否变化的规范化字符串（消除 Decimal/float 尾零差异）。"""
+    if value is None:
+        return '\x00__NONE__'
+    if isinstance(value, bool):
+        return f"bool:{value}"
+    if isinstance(value, (int, float, Decimal)):
+        try:
+            return f"num:{format(Decimal(str(value)).normalize(), 'f')}"
+        except ArithmeticError:
+            return f"raw:{value}"
+    if isinstance(value, datetime):
+        return f"dt:{value.strftime('%Y-%m-%d %H:%M:%S.%f')}"
+    if isinstance(value, (dict, list, tuple)):
+        return json.dumps(value, ensure_ascii=False, sort_keys=True, default=str)
+    return f"str:{value}"
+
+
+def build_change_diff(before: Optional[dict], after: Optional[dict],
+                      labels: Optional[dict] = None) -> list[str]:
+    """生成“字段名: 旧值 → 新值”变更明细列表（仅列出值发生变化的非敏感键）。
+
+    Args:
+        before: 变更前字段快照；为 None 表示新增。
+        after: 变更后字段快照；为 None 表示删除或未提供。
+        labels: 字段键名到中文展示名的映射。
+
+    Returns:
+        list[str]: 变更明细字符串列表。
+    """
+    label_map = labels or {}
+    parts: list[str] = []
+    if before is None and after is not None:
+        for key, new_val in after.items():
+            if _is_sensitive_log_key(key):
+                continue
+            if new_val is None or new_val == '' or new_val == []:
+                continue
+            label = label_map.get(key, str(key))
+            parts.append(f"{label}: （空） → {_format_log_value(key, new_val)}")
+        return parts
+    if after is None and before is not None:
+        for key, old_val in before.items():
+            if _is_sensitive_log_key(key):
+                continue
+            if old_val is None or old_val == '':
+                continue
+            label = label_map.get(key, str(key))
+            parts.append(f"{label}: {_format_log_value(key, old_val)} → （空）")
+        return parts
+    if before is None or after is None:
+        return parts
+
+    keys = list(after.keys()) + [k for k in before.keys() if k not in after]
+    for key in keys:
+        if _is_sensitive_log_key(key):
+            continue
+        old_val = before.get(key)
+        new_val = after.get(key)
+        if _compare_log_value(old_val) == _compare_log_value(new_val):
+            continue
+        label = label_map.get(key, str(key))
+        parts.append(f"{label}: {_format_log_value(key, old_val)} → {_format_log_value(key, new_val)}")
+    return parts
+
+
+def log_change(db: Session, user_id: Optional[int], module: str, operation_type: str, summary: str,
+               before: Optional[dict] = None, after: Optional[dict] = None,
+               labels: Optional[dict] = None) -> None:
+    """写入带“旧值 → 新值”变更明细的操作审计日志（随当前事务提交，不单独 commit）。
+
+    安全约束：绝不记录密码/密码哈希/令牌等敏感字段；手机号做中间 4 位脱敏；
+    单值与总描述长度受限（description 列上限 500 字符）；日志组装异常不影响主业务。
+
+    Args:
+        db: 数据库会话（由调用方提交事务）。
+        user_id: 操作人用户 ID。
+        module: 操作模块标识（如 customers、users、roles）。
+        operation_type: 操作类型（CREATE/UPDATE/DELETE 等）。
+        summary: 操作摘要文本。
+        before: 变更前字段快照（可选）。
+        after: 变更后字段快照（可选）。
+        labels: 字段键名到中文名称的映射（可选）。
+    """
+    try:
+        base_summary = (summary or '').strip() or f"{module} {operation_type}"
+        diff_parts = build_change_diff(before, after, labels)
+        full_desc = base_summary
+        if diff_parts:
+            full_desc = f"{base_summary}｜变更明细：" + "；".join(diff_parts)
+        username = None
+        if user_id is not None:
+            username = db.query(User.username).filter(User.id == user_id).scalar()
+        db.add(OperationLog(
+            user_id=user_id,
+            username=username,
+            operation_type=operation_type,
+            module=module,
+            description=(full_desc[:500] or base_summary[:500] or '操作记录'),
+            status='success',
+        ))
+    except (SQLAlchemyError, ValueError, TypeError, KeyError) as exc:
+        # 仅记录异常类型与模块名，避免异常信息携带业务敏感值
+        logger.warning("写入审计日志失败（module=%s, operation=%s）：%s",
+                       module, operation_type, exc.__class__.__name__)

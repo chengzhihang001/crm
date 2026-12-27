@@ -8,9 +8,8 @@
     </el-card>
 
     <el-card v-if="tab === 'dormant'" shadow="never">
-      <div class="hint">
-        客户超过 <b>{{ threshold }}</b> 天无有效跟进（客户跟进或案件跟进均算）进入可划转名单；他人可提交划转申请，由原负责人审批，超时未批自动转主管；认领后保护期内不进入名单。
-        <el-button type="primary" link @click="loadDormant">刷新</el-button>
+      <div class="dormant-toolbar">
+        <el-button size="small" @click="loadDormant">刷新</el-button>
       </div>
       <el-table :data="dormant" v-loading="loadingDormant" border stripe>
         <el-table-column prop="customer_name" label="客户" min-width="160" />
@@ -189,6 +188,6 @@ onMounted(loadDormant)
 
 <style scoped>
 .transfer-page { display: flex; flex-direction: column; gap: 12px; }
-.hint { font-size: 13px; color: #606266; margin-bottom: 12px; line-height: 1.7; }
+.dormant-toolbar { display: flex; justify-content: flex-end; margin-bottom: 8px; }
 .toolbar { display: flex; gap: 8px; margin-bottom: 12px; }
 </style>

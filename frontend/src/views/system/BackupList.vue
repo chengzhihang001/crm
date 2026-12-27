@@ -220,7 +220,7 @@ onMounted(() => {
 
 <style scoped>
 .backup-list {
-  padding: 20px;
+  padding: 0;
 }
 
 .table-card {

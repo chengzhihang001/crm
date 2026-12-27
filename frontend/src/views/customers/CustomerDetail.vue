@@ -6,7 +6,7 @@
           <div class="cust-name">
             {{ ov.customer.name }}
             <el-tag size="small" :type="ov.customer.type === 'enterprise' ? 'primary' : 'success'">{{ ov.customer.type === 'enterprise' ? '企业' : '个人' }}</el-tag>
-            <el-tag size="small" :type="levelType(ov.customer.level)">{{ ov.customer.level }}级</el-tag>
+            <el-tag v-if="ov.customer.level" size="small" :type="levelType(ov.customer.level)">{{ ov.customer.level }}级</el-tag>
             <el-tag size="small" :type="statusType(ov.customer.status)">{{ statusText(ov.customer.status) }}</el-tag>
             <el-tag v-if="ov.customer.is_in_pool" size="small" type="danger">公海</el-tag>
           </div>
@@ -84,9 +84,11 @@
           <el-table :data="ov.services" border stripe>
             <el-table-column prop="service_no" label="编号" width="150" />
             <el-table-column prop="name" label="服务名称" min-width="180" />
-            <el-table-column prop="type" label="类型" width="90" />
+            <el-table-column prop="type" label="类型" width="110">
+              <template #default="{ row }">{{ serviceTypeText(row.type) }}</template>
+            </el-table-column>
             <el-table-column prop="status" label="状态" width="100">
-              <template #default="{ row }"><el-tag size="small">{{ row.status }}</el-tag></template>
+              <template #default="{ row }"><el-tag size="small" :type="serviceStatusType(row.status)">{{ serviceStatusText(row.status) }}</el-tag></template>
             </el-table-column>
             <el-table-column prop="progress" label="进度" width="100">
               <template #default="{ row }"><el-progress :percentage="row.progress || 0" /></template>
@@ -376,6 +378,8 @@ import {
   customerExtApi, basedataApi, commentApi, attachmentApi, referralApi, caseExtApi
 } from '@/api/crud'
 import { useUserStore } from '@/stores/user'
+import { CUSTOMER_STATUS_OPTIONS, getCustomerStatusLabel, getCustomerStatusType, normalizeCustomerStatus } from '@/constants/customer'
+import { getServiceTypeText, getServiceStatusText, getServiceStatusType } from '@/constants/service'
 
 const route = useRoute()
 const userStore = useUserStore()
@@ -392,13 +396,13 @@ const users = ref([])
 const channels = ref([])
 const partners = ref([])
 
-const statusOptions = [
-  { value: 'lead', label: '线索' }, { value: 'intentional', label: '意向' },
-  { value: 'negotiating', label: '洽谈' }, { value: 'deal', label: '成交' }, { value: 'lost', label: '流失' }
-]
+const statusOptions = CUSTOMER_STATUS_OPTIONS
 const levelType = (l) => ({ A: 'danger', B: 'warning', C: 'info' }[l] || 'info')
-const statusType = (s) => ({ lead: 'info', intentional: 'warning', negotiating: 'primary', deal: 'success', lost: 'danger' }[s] || 'info')
-const statusText = (s) => statusOptions.find(x => x.value === s)?.label || s
+const statusType = getCustomerStatusType
+const statusText = getCustomerStatusLabel
+const serviceTypeText = getServiceTypeText
+const serviceStatusText = getServiceStatusText
+const serviceStatusType = getServiceStatusType
 const followTypeText = (t) => ({ phone: '电话', visit: '拜访', wechat: '微信', email: '邮件', other: '其他' }[t] || t)
 const money = (v) => (v === null || v === undefined ? '-' : '¥' + Number(v).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
 const fbType = (s) => ({ pending: 'warning', overdue: 'danger', replied: 'success', closed: 'info' }[s] || 'info')
@@ -424,7 +428,7 @@ const editForm = reactive({})
 const openEdit = () => {
   Object.assign(editForm, {
     name: ov.customer.name, type: ov.customer.type, level: ov.customer.level,
-    status: ov.customer.status, channel_id: ov.customer.channel_id,
+    status: normalizeCustomerStatus(ov.customer.status), channel_id: ov.customer.channel_id,
     contact_name: ov.customer.contact_name, contact_phone: ov.customer.contact_phone,
     contact_email: ov.customer.contact_email, industry: ov.customer.industry,
     scale: ov.customer.scale, address: ov.customer.address, remark: ov.customer.remark

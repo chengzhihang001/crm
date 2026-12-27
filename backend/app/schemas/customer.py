@@ -1,9 +1,54 @@
 """
 客户相关Schema
 """
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from typing import Optional, List
 from datetime import datetime
+
+# 客户标准状态（5 值）及中文名称
+CUSTOMER_STATUSES: tuple[str, ...] = ("lead", "intentional", "negotiating", "deal", "lost")
+CUSTOMER_STATUS_LABELS: dict[str, str] = {
+    "lead": "线索",
+    "intentional": "意向",
+    "negotiating": "洽谈",
+    "deal": "成交",
+    "lost": "流失",
+}
+# 历史兼容别名 → 标准状态映射
+CUSTOMER_STATUS_ALIASES: dict[str, str] = {
+    "potential": "lead",
+    "following": "intentional",
+    "cooperating": "deal",
+}
+
+
+def normalize_customer_status(value: Optional[str]) -> Optional[str]:
+    """归一化客户状态值。
+
+    标准 5 值（lead/intentional/negotiating/deal/lost）原样返回；
+    历史别名 potential→lead、following→intentional、cooperating→deal 映射为标准值；
+    None 或纯空白字符串返回 None（表示未指定状态）。
+
+    Args:
+        value: 待归一化的客户状态字符串。
+
+    Returns:
+        Optional[str]: 标准状态编码，未指定时返回 None。
+
+    Raises:
+        ValueError: 遇到未知的非空状态值。
+    """
+    if value is None:
+        return None
+    key = str(value).strip().lower()
+    if not key:
+        return None
+    if key in CUSTOMER_STATUSES:
+        return key
+    if key in CUSTOMER_STATUS_ALIASES:
+        return CUSTOMER_STATUS_ALIASES[key]
+    allowed = "/".join(CUSTOMER_STATUSES)
+    raise ValueError(f"不支持的客户状态：{value}（标准值：{allowed}）")
 
 
 class CustomerTagBase(BaseModel):
@@ -38,11 +83,17 @@ class CustomerBase(BaseModel):
     address: Optional[str] = Field(None, description="地址", max_length=255)
     type: str = Field(..., description="类型：enterprise-企业，individual-个人")
     level: str = Field(default="C", description="等级：A/B/C")
-    status: str = Field(default="potential", description="状态：potential-潜在客户，following-跟进中，cooperating-合作中，lost-已流失")
+    status: str = Field(default="lead", description="状态：lead-线索，intentional-意向，negotiating-洽谈，deal-成交，lost-流失（兼容 potential/following/cooperating）")
     source: Optional[str] = Field(None, description="来源")
     industry: Optional[str] = Field(None, description="所属行业")
     scale: Optional[str] = Field(None, description="企业规模")
     remark: Optional[str] = Field(None, description="备注")
+
+    @field_validator("status")
+    @classmethod
+    def _normalize_status(cls, value: Optional[str]) -> Optional[str]:
+        """创建时归一化客户状态；空值回退为默认 lead。"""
+        return normalize_customer_status(value) or "lead"
 
 
 class CustomerCreate(CustomerBase):
@@ -65,6 +116,12 @@ class CustomerUpdate(BaseModel):
     scale: Optional[str] = Field(None, description="企业规模")
     remark: Optional[str] = Field(None, description="备注")
     tag_ids: Optional[List[int]] = Field(None, description="标签ID列表")
+
+    @field_validator("status")
+    @classmethod
+    def _normalize_status(cls, value: Optional[str]) -> Optional[str]:
+        """更新时归一化客户状态；None 或空字符串不修改状态。"""
+        return normalize_customer_status(value)
 
 
 class OwnerInfo(BaseModel):

@@ -20,15 +20,7 @@ from app.schemas import (
 router = APIRouter()
 
 
-def get_current_user_id(token: str = Depends(oauth2_scheme)) -> int:
-    """获取当前用户ID"""
-    payload = decode_token(token)
-    if not payload:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="无效的令牌"
-        )
-    return int(payload.get("sub"))
+from app.api.common import get_active_uid as get_current_user_id
 
 
 @router.get("/customer/{customer_id}", response_model=dict)

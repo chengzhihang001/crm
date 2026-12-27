@@ -2,12 +2,7 @@
   <div class="fd-page">
     <!-- 页头 -->
     <div class="page-head">
-      <div class="head-title">
-        <h2>字段管理</h2>
-        <p class="sub">
-          业务需要新字段时在这里新增，保存后列表和详情表单立即出现，不用改代码、不用重启。
-        </p>
-      </div>
+      <div></div>
       <div class="head-actions">
         <el-button type="primary" :icon="Plus" @click="openCreate">新增自定义字段</el-button>
         <el-button :icon="Refresh" :loading="loading" @click="fetchDefs">刷新</el-button>
@@ -371,11 +366,7 @@ onMounted(fetchDefs)
   color: var(--text-primary);
   margin: 0 0 4px;
 }
-.head-title .sub {
-  font-size: 13px;
-  color: var(--text-secondary);
-  margin: 0;
-}
+
 .head-actions {
   display: flex;
   gap: 8px;

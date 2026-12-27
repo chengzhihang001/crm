@@ -416,7 +416,7 @@ onMounted(() => {
 
 <style scoped>
 .operation-log {
-  padding: 20px;
+  padding: 0;
 }
 
 .statistics-row {

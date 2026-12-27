@@ -17,6 +17,7 @@ from app.models.customer_ext import ImportBatch, ImportRaw, Contact, CustomerAli
 from app.models.customer import Customer
 from app.models.follow_record import FollowRecord
 from app.models.user import User
+from app.schemas.customer import normalize_customer_status
 
 router = APIRouter()  # -> /imports
 
@@ -66,7 +67,7 @@ async def import_fields(uid: int = Depends(get_uid)):
 
 
 @router.get("/batches", response_model=dict)
-async def list_batches(page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=200),
+async def list_batches(page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=1000),
                        db: Session = Depends(get_db), uid: int = Depends(get_uid)):
     q = db.query(ImportBatch)
     total = q.count()
@@ -114,7 +115,7 @@ async def batch_detail(batch_id: int, db: Session = Depends(get_db), uid: int = 
 
 @router.get("/batches/{batch_id}/raws", response_model=dict)
 async def batch_raws(batch_id: int, status: Optional[str] = Query(None), page: int = Query(1, ge=1),
-                     page_size: int = Query(50, ge=1, le=500), db: Session = Depends(get_db),
+                     page_size: int = Query(50, ge=1, le=1000), db: Session = Depends(get_db),
                      uid: int = Depends(get_uid)):
     q = db.query(ImportRaw).filter(ImportRaw.batch_id == batch_id)
     if status:
@@ -164,6 +165,7 @@ async def run_batch(batch_id: int, data: dict = Body(...), db: Session = Depends
         raise HTTPException(400, "请先配置字段映射（mapping）")
     raws = db.query(ImportRaw).filter(ImportRaw.batch_id == batch_id, ImportRaw.status == 'pending') \
         .order_by(ImportRaw.id).all()
+    before_status = b.status
     b.status = 'running'
     b.started_at = datetime.now()
     db.flush()
@@ -204,7 +206,7 @@ async def run_batch(batch_id: int, data: dict = Body(...), db: Session = Depends
                     customer_no=next_no(db, 'customer'), name=name, norm_name=norm,
                     parsed_phone=norm_phone(phone) or None,
                     type=mapped.get('type') or 'enterprise', level=mapped.get('level') or 'C',
-                    status=mapped.get('status') or 'lead',
+                    status=normalize_customer_status(mapped.get('status')) or 'lead',
                     source=mapped.get('source') or ('简道云导入' if b.source == 'jiandaoyun' else '导入'),
                     contact_name=mapped.get('contact_name'), contact_phone=phone or None,
                     contact_email=mapped.get('contact_email'), address=mapped.get('address'),
@@ -276,6 +278,13 @@ async def run_batch(batch_id: int, data: dict = Body(...), db: Session = Depends
     b.success_rows = (b.success_rows or 0) + success
     b.fail_rows = (b.fail_rows or 0) + fail
     b.finished_at = datetime.now()
-    log_op(db, me, '导入中心', f"执行导入批次 {b.batch_no}：成功 {success}，异常 {fail}", 'IMPORT')
+    # 复用原有 log_op（不重复新增同一动作的日志），补齐批次ID、文件名与状态前后、累计成功/失败条数
+    log_op(
+        db, me, '导入中心',
+        f"执行导入批次 {b.batch_no}（批次ID {b.id}，文件 {b.file_name or '-'}）："
+        f"状态 {before_status} → {b.status}，本次成功 {success}，失败/异常 {fail}"
+        f"（累计成功 {b.success_rows}，累计失败 {b.fail_rows}）",
+        'IMPORT',
+    )
     db.commit()
     return ok({**_batch_dict(b), "errors": errors[:100], "error_count": len(errors)}, "导入执行完成")

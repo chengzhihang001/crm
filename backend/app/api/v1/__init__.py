@@ -32,6 +32,7 @@ from app.api.v1.notifications import (
 from app.api.v1.referrals import router as referrals_router
 from app.api.v1.imports import router as imports_router
 from app.api.v1.attachments import router as attachments_router
+from app.api.v1.ledger import router as ledger_router
 
 api_router = APIRouter()
 
@@ -79,6 +80,9 @@ api_router.include_router(backups_router, prefix="/backups", tags=["数据备份
 # 案件进度（原在线表格迁入库）
 api_router.include_router(cases_ext_router, prefix="/cases", tags=["案件扩展"], dependencies=[Depends(perm_guard("case"))])
 api_router.include_router(cases_router, prefix="/cases", tags=["案件进度"], dependencies=[Depends(perm_guard("case"))])
+
+# 办案台账（工作台四张业务表的在线台账视图）
+api_router.include_router(ledger_router, prefix="/ledger", tags=["办案台账"], dependencies=[Depends(perm_guard("case"))])
 
 # 字段管理
 api_router.include_router(field_defs_router, prefix="/field-defs", tags=["字段管理"], dependencies=[Depends(perm_guard("system_field", check_get=False))])

@@ -1,6 +1,6 @@
 {
   "name": "legal-crm-frontend",
-  "version": "1.0.0",
+  "version": "1.4.1",
   "description": "法律服务 CRM 系统 - 前端",
   "type": "module",
   "scripts": {

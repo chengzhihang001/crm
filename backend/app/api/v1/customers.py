@@ -1,9 +1,12 @@
 """
 客户管理路由
 """
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session
 from sqlalchemy import func, or_, and_
+from sqlalchemy.exc import SQLAlchemyError
 from typing import Optional, List
 from datetime import datetime
 
@@ -12,7 +15,7 @@ from app.core.security import oauth2_scheme, decode_token
 from app.models.customer import Customer, CustomerTag, customer_tag_relations
 from app.models.user import User
 from app.models.customer_ext import CustomerAlias
-from app.api.common import next_no, apply_data_scope, check_scope_by_uid, d
+from app.api.common import next_no, apply_data_scope, check_scope_by_uid, d, log_change
 from app.utils.textnorm import norm_text, norm_phone
 from app.utils.excel import xlsx_response
 from app.schemas import (
@@ -20,19 +23,21 @@ from app.schemas import (
     CustomerTagCreate, CustomerTagResponse, FollowRecordCreate, FollowRecordResponse,
     TransferCustomerRequest, CustomerFilterParams
 )
+from app.schemas.customer import normalize_customer_status
 
 router = APIRouter()
 
+logger = logging.getLogger(__name__)
 
-def get_current_user_id(token: str = Depends(oauth2_scheme)) -> int:
-    """获取当前用户ID"""
-    payload = decode_token(token)
-    if not payload:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="无效的令牌"
-        )
-    return int(payload.get("sub"))
+_CUSTOMER_LABELS: dict = {
+    'name': '客户名称', 'type': '客户类型', 'level': '客户等级', 'status': '客户状态',
+    'contact_name': '联系人', 'contact_phone': '联系电话', 'source': '来源',
+    'owner_id': '负责人ID', 'is_in_pool': '是否公海', 'is_deleted': '是否删除',
+    'remark': '备注', 'tag_ids': '标签ID列表',
+}
+
+
+from app.api.common import get_active_uid as get_current_user_id
 
 
 @router.get("", response_model=dict)
@@ -74,7 +79,12 @@ async def get_customers(
     if level:
         query = query.filter(Customer.level == level)
     if status:
-        query = query.filter(Customer.status == status)
+        try:
+            norm_status = normalize_customer_status(status)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
+        if norm_status:
+            query = query.filter(Customer.status == norm_status)
     if source:
         query = query.filter(Customer.source == source)
     if owner_id:
@@ -164,6 +174,10 @@ async def create_customer(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"客户已存在：{dup.name}（{dup.customer_no}，ID {dup.id}），请打开原档案或添加别名"
         )
+    try:
+        cust_status = normalize_customer_status(data.status) or 'lead'
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
     customer_no = next_no(db, 'customer')
     me = db.query(User).filter(User.id == current_user_id).first()
     customer = Customer(
@@ -177,7 +191,7 @@ async def create_customer(
         address=data.address,
         type=data.type,
         level=data.level,
-        status=data.status,
+        status=cust_status,
         source=data.source,
         industry=data.industry,
         scale=data.scale,
@@ -187,8 +201,18 @@ async def create_customer(
         created_by=current_user_id,
         updated_by=current_user_id
     )
-    
+
     db.add(customer)
+    db.flush()
+    log_change(
+        db, current_user_id, 'customers', 'CREATE',
+        f"创建客户 {customer.name}（{customer.customer_no}）",
+        before=None,
+        after={'name': customer.name, 'type': customer.type, 'level': customer.level,
+               'status': customer.status, 'contact_name': customer.contact_name,
+               'contact_phone': customer.contact_phone, 'source': customer.source},
+        labels=_CUSTOMER_LABELS,
+    )
     db.commit()
     db.refresh(customer)
     
@@ -247,7 +271,12 @@ def export_customers(
     if level:
         query = query.filter(Customer.level == level)
     if status:
-        query = query.filter(Customer.status == status)
+        try:
+            norm_status = normalize_customer_status(status)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
+        if norm_status:
+            query = query.filter(Customer.status == norm_status)
     if source:
         query = query.filter(Customer.source == source)
     if owner_id:
@@ -355,19 +384,43 @@ async def update_customer(
             detail="客户不存在"
         )
     
-    # 更新字段
+    # 更新字段（status 先归一化为标准 5 值，未知非空状态返回 422）
     update_data = data.model_dump(exclude_unset=True)
-    
+    if 'status' in update_data:
+        try:
+            norm_status = normalize_customer_status(update_data['status'])
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
+        if norm_status is None:
+            update_data.pop('status')
+        else:
+            update_data['status'] = norm_status
+
     # 处理标签
     tag_ids = update_data.pop('tag_ids', None)
-    
+    before_snap = {field: getattr(customer, field, None) for field in update_data}
+    before_tags = sorted(t.id for t in (customer.tags or [])) if tag_ids is not None else None
+
     for field, value in update_data.items():
         if value is not None:
             setattr(customer, field, value)
-    
+
     customer.updated_by = current_user_id
     customer.updated_at = datetime.now()
-    
+
+    # 客户状态由非成交变为成交时，自动生成办案台账记录（已有台账或无法律类服务单时不建案）；
+    # 用独立 savepoint 包裹子操作，自动建案失败只回滚该子操作，不影响客户更新本身
+    previous_status = before_snap.get('status')
+    if update_data.get('status') == 'deal' and previous_status != 'deal':
+        from app.api.v1.ledger import auto_create_case_on_deal
+
+        try:
+            with db.begin_nested():
+                auto_create_case_on_deal(db, customer, current_user_id)
+        except (SQLAlchemyError, ValueError) as exc:
+            logger.warning("客户成交自动生成办案台账失败（customer_id=%s）：%s",
+                           customer.id, exc.__class__.__name__)
+
     # 更新标签
     if tag_ids is not None:
         customer.tags = []
@@ -375,7 +428,17 @@ async def update_customer(
             tag = db.query(CustomerTag).filter(CustomerTag.id == tag_id).first()
             if tag:
                 customer.tags.append(tag)
-    
+
+    after_snap = {field: getattr(customer, field, None) for field in before_snap}
+    if tag_ids is not None:
+        before_snap['tag_ids'] = before_tags
+        after_snap['tag_ids'] = sorted(t.id for t in (customer.tags or []))
+    log_change(
+        db, current_user_id, 'customers', 'UPDATE',
+        f"修改客户 {customer.name}（{customer.customer_no}，ID {customer.id}）",
+        before=before_snap, after=after_snap, labels=_CUSTOMER_LABELS,
+    )
+
     db.commit()
     db.refresh(customer)
     
@@ -411,7 +474,13 @@ async def delete_customer(
     customer.is_deleted = 1
     customer.updated_by = current_user_id
     customer.updated_at = datetime.now()
-    
+
+    log_change(
+        db, current_user_id, 'customers', 'DELETE',
+        f"删除客户 {customer.name}（{customer.customer_no}，ID {customer.id}）",
+        before={'name': customer.name, 'is_deleted': 0},
+        after={'name': customer.name, 'is_deleted': 1}, labels=_CUSTOMER_LABELS,
+    )
     db.commit()
     
     return {
@@ -449,11 +518,20 @@ async def transfer_customer(
             detail="新负责人不存在"
         )
     
+    old_owner_id = customer.owner_id
+    old_in_pool = customer.is_in_pool
     customer.owner_id = data.new_owner_id
     customer.is_in_pool = 0
     customer.updated_by = current_user_id
     customer.updated_at = datetime.now()
-    
+
+    log_change(
+        db, current_user_id, 'customers', 'UPDATE',
+        f"转移客户负责人：{customer.name}（{customer.customer_no}）",
+        before={'owner_id': old_owner_id, 'is_in_pool': old_in_pool},
+        after={'owner_id': customer.owner_id, 'is_in_pool': customer.is_in_pool},
+        labels=_CUSTOMER_LABELS,
+    )
     db.commit()
     
     return {
@@ -485,11 +563,19 @@ async def claim_customer(
             detail="客户不存在或不在公海池"
         )
     
+    old_owner_id = customer.owner_id
     customer.owner_id = current_user_id
     customer.is_in_pool = 0
     customer.updated_by = current_user_id
     customer.updated_at = datetime.now()
-    
+
+    log_change(
+        db, current_user_id, 'customers', 'UPDATE',
+        f"领取公海客户：{customer.name}（{customer.customer_no}）",
+        before={'owner_id': old_owner_id, 'is_in_pool': 1},
+        after={'owner_id': customer.owner_id, 'is_in_pool': 0},
+        labels=_CUSTOMER_LABELS,
+    )
     db.commit()
     
     return {
@@ -521,12 +607,21 @@ async def return_to_pool(
             detail="客户不存在"
         )
     
+    old_owner_id = customer.owner_id
+    old_in_pool = customer.is_in_pool
     customer.owner_id = None
     customer.is_in_pool = 1
     customer.pool_entered_at = datetime.now()
     customer.updated_by = current_user_id
     customer.updated_at = datetime.now()
-    
+
+    log_change(
+        db, current_user_id, 'customers', 'UPDATE',
+        f"退回客户到公海池：{customer.name}（{customer.customer_no}）",
+        before={'owner_id': old_owner_id, 'is_in_pool': old_in_pool},
+        after={'owner_id': None, 'is_in_pool': 1},
+        labels=_CUSTOMER_LABELS,
+    )
     db.commit()
     
     return {

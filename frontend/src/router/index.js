@@ -33,6 +33,12 @@ const routes = [
         meta: { title: '案件详情', perm: 'case:view', hidden: true }
       },
       {
+        path: 'ledger',
+        name: 'LedgerList',
+        component: () => import('@/views/ledger/LedgerList.vue'),
+        meta: { title: '办案台账', perm: 'case:view', icon: 'Tickets' }
+      },
+      {
         path: 'customers',
         name: 'CustomerList',
         component: () => import('@/views/customers/CustomerList.vue'),
@@ -127,6 +133,12 @@ const routes = [
         name: 'PerformanceDashboard',
         component: () => import('@/views/sales/PerformanceDashboard.vue'),
         meta: { title: '业绩统计', perm: 'report:view', icon: 'TrendCharts' }
+      },
+      {
+        path: 'system',
+        name: 'SystemHub',
+        component: () => import('@/views/system/SystemHub.vue'),
+        meta: { title: '系统设置', icon: 'Setting' }
       },
       {
         path: 'system/users',

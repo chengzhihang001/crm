@@ -67,9 +67,9 @@
         </el-form-item>
         <el-form-item label="数据范围">
           <el-select v-model="permissionScope" style="width: 220px">
-            <el-option label="仅本人数据（self）" value="self" />
-            <el-option label="本部门数据（dept）" value="dept" />
-            <el-option label="全部数据（all）" value="all" />
+            <el-option label="仅本人数据" value="self" />
+            <el-option label="本部门数据" value="dept" />
+            <el-option label="全部数据" value="all" />
           </el-select>
         </el-form-item>
       </el-form>
@@ -357,6 +357,6 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.role-list { padding: 20px; }
+.role-list { padding: 0; }
 .card-header { display: flex; justify-content: space-between; align-items: center; }
 </style>

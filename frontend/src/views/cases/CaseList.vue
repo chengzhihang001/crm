@@ -4,9 +4,7 @@
     <div class="page-head">
       <div class="head-title">
         <h2>案件进度</h2>
-        <p class="sub">
-          原在线进度表已迁入数据库，共 <b>{{ total }}</b> 条；点任意一行可查看 / 修改全部字段、追加多条跟进记录。
-        </p>
+        <el-tag size="small" effect="plain">共 {{ total }} 条</el-tag>
       </div>
       <div class="head-actions">
         <el-popover placement="bottom-end" :width="270" trigger="click">
@@ -273,14 +271,30 @@ function fieldValue(row, def) {
 function isBlank(s) {
   return s === '' || s === '—' || s === null || s === undefined
 }
-function formatNumber(v) {
-  const n = Number(v)
+function formatNumber(v, isAmount = false) {
+  const n = Number(String(v).replace(/,/g, ''))
   if (!Number.isFinite(n)) return String(v)
-  return n.toLocaleString('zh-CN', { maximumFractionDigits: 2 })
+  return n.toLocaleString('zh-CN', isAmount
+    ? { minimumFractionDigits: 2, maximumFractionDigits: 2 }
+    : { maximumFractionDigits: 2 })
+}
+/** 金额类字段使用千分位与两位小数 */
+function isAmountField(def) {
+  return def.code.includes('amount') || def.code.includes('fee')
+}
+/** 列表日期统一显示为 YYYY-MM-DD */
+function formatDateDisplay(v) {
+  const s = String(v || '').trim()
+  if (!s) return '—'
+  const m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/) ||
+    s.match(/^(\d{4})[/.](\d{1,2})[/.](\d{1,2})/) ||
+    s.match(/^(\d{4})年(\d{1,2})月(\d{1,2})日?/)
+  if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`
+  return s
 }
 /** 计算字段：已服务天数 = 今天 − 启动服务日期 */
 function serviceDays(startStr) {
-  const m = String(startStr || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})$/)
+  const m = formatDateDisplay(startStr).match(/^(\d{4})-(\d{2})-(\d{2})$/)
   if (!m) return ''
   const start = Date.UTC(+m[1], +m[2] - 1, +m[3])
   const now = new Date()
@@ -300,7 +314,8 @@ function displayText(row, def) {
   }
   const v = fieldValue(row, def)
   if (v === null || v === undefined || v === '') return '—'
-  if (def.field_type === 'number') return formatNumber(v)
+  if (def.field_type === 'number') return formatNumber(v, isAmountField(def))
+  if (def.field_type === 'date') return formatDateDisplay(v)
   return String(v)
 }
 function colWidth(def) {
@@ -468,20 +483,16 @@ onBeforeUnmount(() => window.removeEventListener('resize', onResize))
   gap: 12px;
   flex-wrap: wrap;
 }
+.head-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
 .head-title h2 {
   font-size: 20px;
   font-weight: 600;
   color: var(--text-primary);
-  margin: 0 0 4px;
-}
-.head-title .sub {
-  font-size: 13px;
-  color: var(--text-secondary);
   margin: 0;
-}
-.head-title .sub b {
-  color: var(--primary-color);
-  font-weight: 600;
 }
 .head-actions {
   display: flex;
@@ -522,8 +533,8 @@ onBeforeUnmount(() => window.removeEventListener('resize', onResize))
   flex-wrap: wrap;
   background: var(--card-bg);
   border: 1px solid var(--border-color);
-  border-radius: 10px;
-  padding: 10px 12px;
+  border-radius: 4px;
+  padding: 12px;
 }
 .kw {
   width: 280px;
@@ -534,7 +545,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', onResize))
 .table-wrap {
   background: var(--card-bg);
   border: 1px solid var(--border-color);
-  border-radius: 10px;
+  border-radius: 4px;
   overflow: hidden;
 }
 .case-table {

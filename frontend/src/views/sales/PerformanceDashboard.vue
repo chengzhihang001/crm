@@ -194,7 +194,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted, nextTick } from 'vue'
+import { ref, reactive, onMounted, onUnmounted, nextTick } from 'vue'
 import * as echarts from 'echarts'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getSalesTargets, createSalesTarget, updateSalesTarget, deleteSalesTarget, getSalesRanking, getPerformanceTrend } from '@/api/salesTarget'
@@ -462,21 +462,29 @@ const formatMoney = (value) => {
   return '¥' + parseFloat(value).toLocaleString('zh-CN', { minimumFractionDigits: 0, maximumFractionDigits: 0 })
 }
 
+// 窗口缩放时自适应图表（命名函数以便组件卸载时移除监听，避免内存泄漏）
+const handleResize = () => {
+  rankingChartInstance?.resize()
+  trendChartInstance?.resize()
+}
+
 onMounted(() => {
   fetchRanking()
   fetchTargets()
   fetchUsers()
-  
-  window.addEventListener('resize', () => {
-    rankingChartInstance?.resize()
-    trendChartInstance?.resize()
-  })
+  window.addEventListener('resize', handleResize)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('resize', handleResize)
+  rankingChartInstance?.dispose()
+  trendChartInstance?.dispose()
 })
 </script>
 
 <style scoped>
 .performance-dashboard {
-  padding: 20px;
+  padding: 0;
 }
 
 .statistics-row {

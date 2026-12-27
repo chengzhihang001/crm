@@ -1,7 +1,7 @@
 <template>
   <div class="customer-list">
     <!-- 搜索栏 -->
-    <el-card class="search-card">
+    <el-card class="search-card" shadow="never">
       <el-form :model="searchForm" inline>
         <el-form-item label="关键词">
           <el-input v-model="searchForm.keyword" placeholder="客户名称/联系人" clearable />
@@ -21,10 +21,12 @@
         </el-form-item>
         <el-form-item label="客户状态">
           <el-select v-model="searchForm.status" placeholder="请选择" clearable>
-            <el-option label="潜在客户" value="potential" />
-            <el-option label="跟进中" value="following" />
-            <el-option label="合作中" value="cooperating" />
-            <el-option label="已流失" value="lost" />
+            <el-option
+              v-for="item in CUSTOMER_STATUS_OPTIONS"
+              :key="item.value"
+              :label="item.label"
+              :value="item.value"
+            />
           </el-select>
         </el-form-item>
         <el-form-item>
@@ -36,8 +38,8 @@
       </el-form>
     </el-card>
 
-    <!-- 操作栏 -->
-    <el-card class="table-card">
+    <!-- 数据表格 -->
+    <el-card class="table-card" shadow="never">
       <div class="table-header">
         <el-button type="primary" @click="handleAdd">
           <el-icon><Plus /></el-icon>新增客户
@@ -47,44 +49,45 @@
         </el-button>
       </div>
 
-      <!-- 数据表格 -->
-      <el-table :data="tableData" v-loading="loading" stripe>
-        <el-table-column type="selection" width="55" />
-        <el-table-column prop="customer_no" label="客户编号" width="120" />
-        <el-table-column prop="name" label="客户名称" min-width="150" show-overflow-tooltip />
-        <el-table-column prop="contact_name" label="联系人" width="100" />
-        <el-table-column prop="contact_phone" label="联系电话" width="120" />
-        <el-table-column prop="type" label="类型" width="80">
+      <el-table :data="tableData" v-loading="loading" stripe style="width: 100%">
+        <el-table-column type="selection" width="42" />
+        <el-table-column prop="customer_no" label="客户编号" width="154" />
+        <el-table-column prop="name" label="客户名称" min-width="115" show-overflow-tooltip />
+        <el-table-column prop="contact_name" label="联系人" width="88" show-overflow-tooltip />
+        <el-table-column prop="contact_phone" label="联系电话" width="118" />
+        <el-table-column prop="type" label="类型" width="68">
           <template #default="{ row }">
-            <el-tag v-if="row.type === 'enterprise'" type="primary">企业</el-tag>
-            <el-tag v-else type="success">个人</el-tag>
+            <el-tag size="small" :type="row.type === 'enterprise' ? 'primary' : 'success'">
+              {{ row.type === 'enterprise' ? '企业' : '个人' }}
+            </el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="level" label="等级" width="80">
+        <el-table-column prop="level" label="等级" width="66" align="center">
           <template #default="{ row }">
-            <el-tag :type="getLevelType(row.level)">{{ row.level }}级</el-tag>
+            <el-tag v-if="row.level" size="small" :type="getLevelType(row.level)">{{ row.level }}级</el-tag>
+            <span v-else>—</span>
           </template>
         </el-table-column>
-        <el-table-column prop="status" label="状态" width="100">
+        <el-table-column prop="status" label="状态" width="84">
           <template #default="{ row }">
-            <el-tag :type="getStatusType(row.status)">{{ getStatusText(row.status) }}</el-tag>
+            <el-tag size="small" :type="getStatusType(row.status)">{{ getStatusText(row.status) }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="owner" label="负责人" width="100">
+        <el-table-column prop="owner" label="负责人" min-width="96" show-overflow-tooltip>
           <template #default="{ row }">
-            {{ row.owner?.real_name || '-' }}
+            {{ row.owner?.real_name || row.owner_name || '—' }}
           </template>
         </el-table-column>
-        <el-table-column prop="created_at" label="创建时间" width="160">
+        <el-table-column prop="created_at" label="创建时间" width="150">
           <template #default="{ row }">
             {{ formatDate(row.created_at) }}
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="200" fixed="right">
+        <el-table-column label="操作" width="176" fixed="right">
           <template #default="{ row }">
             <el-button type="primary" link @click="handleEdit(row)">编辑</el-button>
             <el-button type="primary" link @click="handleView(row)">详情</el-button>
-            <el-dropdown @command="(cmd) => handleCommand(cmd, row)">
+            <el-dropdown trigger="click" @command="(cmd) => handleCommand(cmd, row)">
               <el-button type="primary" link>更多<el-icon class="el-icon--right"><arrow-down /></el-icon></el-button>
               <template #dropdown>
                 <el-dropdown-menu>
@@ -98,7 +101,6 @@
         </el-table-column>
       </el-table>
 
-      <!-- 分页 -->
       <div class="pagination-wrapper">
         <el-pagination
           v-model:current-page="pagination.page"
@@ -119,14 +121,14 @@
       width="600px"
       destroy-on-close
     >
-      <el-form ref="formRef" :model="formData" :rules="formRules" label-width="100px">
+      <el-form ref="formRef" :model="formData" :rules="formRules" label-width="96px">
         <el-form-item label="客户名称" prop="name">
           <el-input v-model="formData.name" placeholder="请输入客户名称" />
         </el-form-item>
         <el-form-item label="客户类型" prop="type">
           <el-radio-group v-model="formData.type">
-            <el-radio label="enterprise">企业</el-radio>
-            <el-radio label="individual">个人</el-radio>
+            <el-radio value="enterprise">企业</el-radio>
+            <el-radio value="individual">个人</el-radio>
           </el-radio-group>
         </el-form-item>
         <el-form-item label="联系人" prop="contact_name">
@@ -139,7 +141,7 @@
           <el-input v-model="formData.contact_email" placeholder="请输入联系邮箱" />
         </el-form-item>
         <el-form-item label="客户等级" prop="level">
-          <el-select v-model="formData.level" placeholder="请选择">
+          <el-select v-model="formData.level" placeholder="请选择" clearable>
             <el-option label="A级" value="A" />
             <el-option label="B级" value="B" />
             <el-option label="C级" value="C" />
@@ -147,10 +149,12 @@
         </el-form-item>
         <el-form-item label="客户状态" prop="status">
           <el-select v-model="formData.status" placeholder="请选择">
-            <el-option label="潜在客户" value="potential" />
-            <el-option label="跟进中" value="following" />
-            <el-option label="合作中" value="cooperating" />
-            <el-option label="已流失" value="lost" />
+            <el-option
+              v-for="item in CUSTOMER_STATUS_OPTIONS"
+              :key="item.value"
+              :label="item.label"
+              :value="item.value"
+            />
           </el-select>
         </el-form-item>
         <el-form-item label="客户来源">
@@ -188,7 +192,7 @@
 
     <!-- 转移对话框 -->
     <el-dialog v-model="transferVisible" title="转移客户" width="400px">
-      <el-form label-width="100px">
+      <el-form label-width="96px">
         <el-form-item label="新负责人">
           <el-select v-model="transferData.new_owner_id" placeholder="请选择">
             <el-option
@@ -215,6 +219,14 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { getCustomerList, createCustomer, updateCustomer, deleteCustomer, transferCustomer, returnToPool, exportCustomers } from '@/api/customer'
 import { downloadExcel } from '@/utils/download'
 import { basedataApi } from '@/api/crud'
+import {
+  CUSTOMER_STATUS_OPTIONS,
+  getCustomerStatusLabel,
+  getCustomerStatusType,
+  normalizeCustomerStatus
+} from '@/constants/customer'
+
+const router = useRouter()
 
 // 搜索表单
 const searchForm = reactive({
@@ -245,7 +257,7 @@ const formData = reactive({
   contact_phone: '',
   contact_email: '',
   level: 'C',
-  status: 'potential',
+  status: 'lead',
   source: '',
   industry: '',
   scale: '',
@@ -257,7 +269,6 @@ const formRules = {
   type: [{ required: true, message: '请选择客户类型', trigger: 'change' }],
   contact_name: [{ required: true, message: '请输入联系人姓名', trigger: 'blur' }],
   contact_phone: [{ required: true, message: '请输入联系电话', trigger: 'blur' }],
-  level: [{ required: true, message: '请选择客户等级', trigger: 'change' }],
   status: [{ required: true, message: '请选择客户状态', trigger: 'change' }]
 }
 const submitLoading = ref(false)
@@ -275,13 +286,17 @@ const userList = ref([])
 const fetchData = async () => {
   loading.value = true
   try {
-    const res = await getCustomerList({
-      ...searchForm,
+    const params = {
       page: pagination.page,
       page_size: pagination.page_size
-    })
-    tableData.value = res.items
-    pagination.total = res.total
+    }
+    if (searchForm.keyword) params.keyword = searchForm.keyword
+    if (searchForm.type) params.type = searchForm.type
+    if (searchForm.level) params.level = searchForm.level
+    if (searchForm.status) params.status = searchForm.status
+    const res = await getCustomerList(params)
+    tableData.value = res.items || []
+    pagination.total = res.total || 0
   } catch (error) {
     console.error(error)
   } finally {
@@ -299,13 +314,11 @@ const fetchUserList = async () => {
   }
 }
 
-// 搜索
 const handleSearch = () => {
   pagination.page = 1
   fetchData()
 }
 
-// 重置
 const handleReset = () => {
   Object.keys(searchForm).forEach(key => {
     searchForm[key] = ''
@@ -313,31 +326,31 @@ const handleReset = () => {
   handleSearch()
 }
 
-// 新增
 const handleAdd = () => {
   dialogTitle.value = '新增客户'
   Object.keys(formData).forEach(key => {
-    formData[key] = key === 'type' ? 'enterprise' : key === 'level' ? 'C' : key === 'status' ? 'potential' : ''
+    formData[key] = key === 'type' ? 'enterprise' : key === 'level' ? 'C' : key === 'status' ? 'lead' : ''
   })
   formData.id = null
   dialogVisible.value = true
 }
 
-// 编辑
 const handleEdit = (row) => {
   dialogTitle.value = '编辑客户'
-  Object.assign(formData, row)
+  Object.keys(formData).forEach(key => {
+    formData[key] = row[key] ?? ''
+  })
+  formData.id = row.id
+  formData.status = normalizeCustomerStatus(row.status)
   dialogVisible.value = true
 }
 
-// 查看详情
 const handleView = (row) => {
   router.push(`/customers/${row.id}`)
 }
 
-// 提交
 const handleSubmit = async () => {
-  const valid = await formRef.value.validate()
+  const valid = await formRef.value.validate().catch(() => false)
   if (!valid) return
 
   submitLoading.value = true
@@ -358,7 +371,6 @@ const handleSubmit = async () => {
   }
 }
 
-// 更多操作
 const handleCommand = (command, row) => {
   switch (command) {
     case 'transfer':
@@ -376,7 +388,6 @@ const handleCommand = (command, row) => {
   }
 }
 
-// 转移提交
 const handleTransferSubmit = async () => {
   if (!transferData.new_owner_id) {
     ElMessage.warning('请选择新负责人')
@@ -395,7 +406,6 @@ const handleTransferSubmit = async () => {
   }
 }
 
-// 退回公海
 const handleReturn = async (row) => {
   try {
     await ElMessageBox.confirm('确定要退回公海池吗？', '提示', { type: 'warning' })
@@ -409,7 +419,6 @@ const handleReturn = async (row) => {
   }
 }
 
-// 删除
 const handleDelete = async (row) => {
   try {
     await ElMessageBox.confirm('确定要删除该客户吗？', '提示', { type: 'warning' })
@@ -423,7 +432,6 @@ const handleDelete = async (row) => {
   }
 }
 
-// 导出（沿用当前筛选与数据范围，后端生成 xlsx）
 const exporting = ref(false)
 const handleExport = async () => {
   if (exporting.value) return
@@ -435,9 +443,9 @@ const handleExport = async () => {
   }
 }
 
-// 分页
 const handleSizeChange = (size) => {
   pagination.page_size = size
+  pagination.page = 1
   fetchData()
 }
 
@@ -446,35 +454,20 @@ const handlePageChange = (page) => {
   fetchData()
 }
 
-// 工具函数
 const getLevelType = (level) => {
   const map = { A: 'danger', B: 'warning', C: 'info' }
   return map[level] || 'info'
 }
 
-const getStatusType = (status) => {
-  const map = {
-    potential: 'info',
-    following: 'warning',
-    cooperating: 'success',
-    lost: 'danger'
-  }
-  return map[status] || 'info'
-}
-
-const getStatusText = (status) => {
-  const map = {
-    potential: '潜在客户',
-    following: '跟进中',
-    cooperating: '合作中',
-    lost: '已流失'
-  }
-  return map[status] || status
-}
+const getStatusType = getCustomerStatusType
+const getStatusText = getCustomerStatusLabel
 
 const formatDate = (date) => {
-  if (!date) return '-'
-  return new Date(date).toLocaleString('zh-CN')
+  if (!date) return '—'
+  const d = new Date(date)
+  if (Number.isNaN(d.getTime())) return String(date).slice(0, 16).replace('T', ' ')
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
 onMounted(() => {
@@ -484,23 +477,20 @@ onMounted(() => {
 
 <style scoped>
 .customer-list {
-  padding: 20px;
+  padding: 0;
 }
 
-.search-card {
-  margin-bottom: 20px;
-}
-
-.table-card {
-  margin-bottom: 20px;
+.customer-list .search-card,
+.customer-list .table-card {
+  margin-bottom: 16px;
 }
 
 .table-header {
-  margin-bottom: 20px;
+  margin-bottom: 16px;
 }
 
 .pagination-wrapper {
-  margin-top: 20px;
+  margin-top: 16px;
   display: flex;
   justify-content: flex-end;
 }

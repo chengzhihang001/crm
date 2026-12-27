@@ -14,24 +14,16 @@ from app.schemas import ResponseBase
 router = APIRouter()
 
 
-def get_current_user_id(token: str = Depends(oauth2_scheme)) -> int:
-    """获取当前用户 ID"""
-    payload = decode_token(token)
-    if not payload:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="无效的令牌"
-        )
-    return int(payload.get("sub"))
+from app.api.common import get_active_uid as get_current_user_id
 
 
 @router.post("", response_model=dict)
-async def create_backup(
+def create_backup(
     backup_type: str = Query('full', description="备份类型：full-全量备份，incremental-增量备份"),
     db: Session = Depends(get_db),
     current_user_id: int = Depends(get_current_user_id)
 ):
-    """创建数据库备份"""
+    """创建数据库备份（同步端点由线程池执行，避免 mysqldump 阻塞事件循环）"""
     backup_service = get_backup_service(db)
     backup = backup_service.create_backup(backup_type, current_user_id)
     
@@ -92,16 +84,10 @@ async def get_backup(
     db: Session = Depends(get_db),
     current_user_id: int = Depends(get_current_user_id)
 ):
-    """获取备份详情"""
+    """获取备份详情（按主键精确查询）"""
     backup_service = get_backup_service(db)
-    result = backup_service.get_backup_list(1, 1)
-    
-    backup = None
-    for b in result['items']:
-        if b.id == backup_id:
-            backup = b
-            break
-    
+    backup = backup_service.get_backup(backup_id)
+
     if not backup:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -151,12 +137,18 @@ async def delete_backup(
 
 
 @router.post("/{backup_id}/restore", response_model=dict)
-async def restore_backup(
+def restore_backup(
     backup_id: int,
+    confirm: bool = Query(False, description="恢复会覆盖当前数据库，需传 confirm=true 二次确认"),
     db: Session = Depends(get_db),
     current_user_id: int = Depends(get_current_user_id)
 ):
-    """恢复备份"""
+    """恢复备份（同步端点由线程池执行；必须显式 confirm=true 才会执行恢复）"""
+    if not confirm:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="恢复备份会覆盖当前数据库，请确认后再操作（需传 confirm=true）"
+        )
     backup_service = get_backup_service(db)
     result = backup_service.restore_backup(backup_id)
     

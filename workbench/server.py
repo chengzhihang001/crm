@@ -1127,7 +1127,8 @@ _INSTALL_COMMANDS = {
     # rapidocr 必须装进本程序所在的 Python 环境（sys.executable），不能用裸 pip（环境可能不一致）
     "rapidocr": lambda: [sys.executable, "-m", "pip", "install", "rapidocr-onnxruntime"],
     # wecom-cli 装进项目目录（--prefix），避免写系统/Node 全局目录触发 EPERM；装一次永久生效
-    "wecom-cli": lambda: ["npm", "install", "--prefix", _cli_local_dir(), "@wecom/cli"],
+    # Windows 下需用 shutil.which 解析 npm.cmd 完整路径，配合 shell=False 执行
+    "wecom-cli": lambda: [shutil.which("npm") or "npm.cmd", "install", "--prefix", _cli_local_dir(), "@wecom/cli"],
 }
 
 def _env_install_worker(target):
@@ -1135,7 +1136,7 @@ def _env_install_worker(target):
     try:
         cmd = _INSTALL_COMMANDS[target]()
         p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                             text=True, encoding="utf-8", errors="replace", shell=True,
+                             text=True, encoding="utf-8", errors="replace", shell=False,
                              creationflags=_NO_WINDOW)
         for line in p.stdout:
             _INSTALL_STATE["output"] += line
@@ -8848,7 +8849,8 @@ def start_server():
 # 切库后：同步 = 从 CRM 拉全量案件重建本地缓存；上传/备注 = 写 CRM 接口。
 # 默认 mode=local 时全部照旧走腾讯文档，互不影响。
 
-_CRM_TOKEN = {"token": "", "ts": 0.0}
+# CRM 访问令牌缓存：ttl 由登录响应的 expires_in 动态计算（默认 840 秒 = 后端 900 秒提前 60 秒过期）
+_CRM_TOKEN = {"token": "", "ts": 0.0, "ttl": 840}
 _CRM_LOCK = threading.RLock()
 
 # 本地缓存列标题（CRM 字段显示名）→ cases 表字段
@@ -8899,8 +8901,10 @@ def _crm_base():
 
 
 def _crm_token(force=False):
+    """获取 CRM 访问令牌：按后端返回的 expires_in 提前 60 秒过期，避免每次调用先吃 401 再重登。"""
     with _CRM_LOCK:
-        if not force and _CRM_TOKEN["token"] and time.time() - _CRM_TOKEN["ts"] < 6 * 3600:
+        ttl = float(_CRM_TOKEN.get("ttl") or 840)
+        if not force and _CRM_TOKEN["token"] and time.time() - _CRM_TOKEN["ts"] < ttl:
             return _CRM_TOKEN["token"]
         c = _storage_cfg().get("crm") or {}
         body = urlencode({"username": c.get("username") or "",
@@ -8914,10 +8918,16 @@ def _crm_token(force=False):
             raise RuntimeError("CRM 登录失败（HTTP %s）" % e.code)
         except URLError as e:
             raise RuntimeError("连不上 CRM（%s）：%s" % (_crm_base(), e.reason))
-        token = ((data.get("data") or {}).get("access_token") or "")
+        payload = data.get("data") or {}
+        token = payload.get("access_token") or ""
         if not token:
             raise RuntimeError("CRM 登录失败：%s" % (data.get("detail") or data.get("message") or data))
-        _CRM_TOKEN.update(token=token, ts=time.time())
+        try:
+            expires_in = int(payload.get("expires_in") or 900)
+        except (TypeError, ValueError):
+            expires_in = 900
+        ttl = max(60.0, float(expires_in) - 60.0)
+        _CRM_TOKEN.update(token=token, ts=time.time(), ttl=ttl)
         return token
 
 
@@ -8942,7 +8952,8 @@ def _crm_api(method, path, payload=None, timeout=30):
                 pass
             if e.code == 401 and attempt == 0:
                 continue
-            raise RuntimeError("CRM 接口 %s 失败：%s" % (path, detail or e))
+            # 保留 HTTP 状态码，便于上层识别 409 版本冲突等具体错误
+            raise RuntimeError("CRM 接口 %s 失败（HTTP %s）：%s" % (path, e.code, detail or e))
         except URLError as e:
             raise RuntimeError("连不上 CRM（%s）：%s" % (_crm_base(), e.reason))
     raise RuntimeError("CRM 接口 %s 认证失败" % path)
@@ -9024,7 +9035,12 @@ def crm_sync_sheets(names=None):
                 entry = {"sheet_id": old.get("sheet_id") or ("crm:" + name),
                          "max_row": max_row,
                          "max_col": headers[-1]["letter"] if headers else "A",
-                         "headers": headers, "rows": rows, "synced_at": _now()}
+                         "headers": headers, "rows": rows, "synced_at": _now(),
+                         # 行号 → 案件ID / 版本时间映射，供上传防覆盖与按ID定位使用
+                         "row_ids": {str(k): int(v) for k, v in (info.get("row_ids") or {}).items()
+                                     if v is not None},
+                         "row_versions": {str(k): str(v) for k, v in (info.get("row_versions") or {}).items()
+                                          if v}}
                 cache.setdefault("sheets", {})[name] = entry
                 # 行标色以数据库为准：按来源表同步到缓存（界面仍按 ARGB 渲染）
                 cache.setdefault("row_colors", {})[name] = {
@@ -9049,6 +9065,74 @@ def _crm_field_of(sheet_name, entry, letter, field_hint=""):
     if field_hint and field_hint in _LOCAL_TO_CRM_FIELD:
         return _LOCAL_TO_CRM_FIELD[field_hint]
     return ""
+
+
+def _crm_build_push_payload(sheet_name: str, row_no: int, values: dict,
+                            entry: dict | None) -> dict:
+    """构造 /cases/push 请求体：有缓存映射时附带 case_id 与 base_updated_at。
+
+    旧缓存没有 row_ids / row_versions 时自动降级为 {sheet, row, values} 原格式。
+
+    Args:
+        sheet_name: 来源子表名。
+        row_no: 业务行号。
+        values: 本次要写入的 CRM 字段字典。
+        entry: 本地缓存中的子表快照 entry（可为 None 或缺映射键）。
+
+    Returns:
+        dict: 发往 /api/v1/cases/push 的请求体。
+    """
+    payload: dict = {"sheet": sheet_name, "row": row_no, "values": values}
+    row_key = str(row_no)
+    entry = entry or {}
+    case_id = (entry.get("row_ids") or {}).get(row_key)
+    base_updated_at = (entry.get("row_versions") or {}).get(row_key)
+    if case_id:
+        payload["case_id"] = int(case_id)
+    if base_updated_at:
+        payload["base_updated_at"] = str(base_updated_at)
+    return payload
+
+
+def _crm_apply_push_response(entry: dict | None, row_no: int, resp: dict | None) -> None:
+    """push 成功后原地刷新缓存中的 row_versions / row_ids（同一 dict 引用随快照持久化）。
+
+    Args:
+        entry: 本地缓存中的子表快照 entry，直接原地修改以复用给同批次后续 push。
+        row_no: 刚写入成功的业务行号。
+        resp: /api/v1/cases/push 返回的完整响应字典。
+    """
+    if not entry:
+        return
+    data = (resp or {}).get("data") or {}
+    if not isinstance(data, dict):
+        return
+    case_info = data.get("case") or {}
+    if not isinstance(case_info, dict):
+        case_info = {}
+    row_key = str(row_no)
+    new_version = case_info.get("updated_at")
+    if new_version:
+        entry.setdefault("row_versions", {})[row_key] = str(new_version)
+    new_id = case_info.get("id") or data.get("id")
+    if new_id is not None:
+        entry.setdefault("row_ids", {})[row_key] = int(new_id)
+
+
+def _crm_is_version_conflict(exc: Exception) -> bool:
+    """判断异常是否为 CRM 版本冲突（HTTP 409）。
+
+    Args:
+        exc: 捕获到的异常（可能是 HTTPError，也可能是 _crm_api 包装的 RuntimeError）。
+
+    Returns:
+        bool: 是版本冲突返回 True，否则 False。
+    """
+    if isinstance(exc, HTTPError) and exc.code == 409:
+        return True
+    msg = str(exc or "")
+    return ("409" in msg or "Conflict" in msg or "版本冲突" in msg
+            or "服务端现值已更新" in msg)
 
 
 def _crm_upload_impl(dry_run=True, overwrite=None, include=None):
@@ -9101,12 +9185,20 @@ def _crm_upload_impl(dry_run=True, overwrite=None, include=None):
             pushed_letters.append(letter)
         if not values:
             continue
+        payload = _crm_build_push_payload(sheet_name, row_no, values, entry)
         try:
-            _crm_api("POST", "/api/v1/cases/push",
-                     {"sheet": sheet_name, "row": row_no, "values": values})
+            resp = _crm_api("POST", "/api/v1/cases/push", payload)
         except Exception as e:
-            errors.append({"sheet": sheet_name, "row": row_no, "error": str(e)[:200]})
+            if _crm_is_version_conflict(e):
+                err_text = ("第%d行：数据已被其他人修改（版本冲突409），本地修改未上传，请刷新数据后重试"
+                            % row_no)
+            else:
+                err_text = str(e)[:200]
+            errors.append({"sheet": sheet_name, "row": row_no, "error": err_text})
             continue
+        # 成功后立即更新该 entry 的 row_versions（原地修改同一引用），
+        # 同一批次内后续再次 push 同一行时使用新版本，不会被自己的上次写入误判冲突
+        _crm_apply_push_response(entry, row_no, resp)
         written += len(values)
         # 成功：更新缓存并清理队列（只清与本次写入值一致的格子，期间被重新编辑的保留）
         vals = entry.setdefault("rows", {}).setdefault(str(row_no), {})
@@ -9167,11 +9259,15 @@ def _crm_note_add(sheet_name, row_no, content, date_text, author, nonce=""):
     warning, summary_written = "", False
     if letter:
         try:
-            _crm_api("POST", "/api/v1/cases/push",
-                     {"sheet": sheet_name, "row": row_no, "values": {"remark": summary}})
+            # 备注摘要优先按 case_id 定位避免行号漂移，但不带 base_updated_at 以免阻断备注保存
+            remark_payload = {"sheet": sheet_name, "row": row_no, "values": {"remark": summary}}
+            if entry.get("row_ids") and entry["row_ids"].get(str(row_no)):
+                remark_payload["case_id"] = int(entry["row_ids"][str(row_no)])
+            resp = _crm_api("POST", "/api/v1/cases/push", remark_payload)
             with _SHEET_CACHE_LOCK:
                 entry = (cache.get("sheets") or {}).get(sheet_name) or {}
                 entry.setdefault("rows", {}).setdefault(str(row_no), {})[letter] = summary
+                _crm_apply_push_response(entry, row_no, resp)
                 _save_sheet_cache(cache)
             summary_written = True
         except Exception as e:

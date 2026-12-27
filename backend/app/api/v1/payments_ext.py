@@ -10,7 +10,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.api.common import ok, num, d, parse_dt, parse_date, get_me, get_uid, next_no, notify, log_op, ensure_in_scope, scope_user_ids, entity_in_scope
+from app.api.common import ok, num, d, parse_dt, parse_date, get_me, get_uid, next_no, notify, log_op, log_change, ensure_in_scope, scope_user_ids, entity_in_scope
 from app.services.commissions import apply_commission_for_payment
 from app.models.payment import Payment, PaymentPlan
 from app.models.customer import Customer
@@ -196,7 +196,16 @@ async def record_payment(data: dict = Body(...), db: Session = Depends(get_db), 
         if customer.status in ('lead', 'intentional', 'negotiating', 'potential', 'following'):
             customer.status = 'deal'
     apply_commission_for_payment(db, payment)
-    log_op(db, me, '收款管理', f"登记收款 {payment.payment_no} 金额 {amount}", 'CREATE')
+    svc = db.query(Service).filter(Service.id == payment.service_id).first() if payment.service_id else None
+    log_change(
+        db, me.id, '收款管理', 'CREATE',
+        f"登记收款 {payment.payment_no} 金额 {amount}，客户：{customer.name}，"
+        f"服务：{(svc.name if svc else '-')}，支付方式：{payment.payment_method or '-'}",
+        before=None,
+        after={'amount': amount, 'customer': customer.name,
+               'service': svc.name if svc else None, 'payment_method': payment.payment_method},
+        labels={'amount': '金额', 'customer': '客户', 'service': '服务', 'payment_method': '支付方式'},
+    )
     db.commit()
     db.refresh(payment)
     return ok(_payment_dict(db, payment), "收款登记成功")
@@ -268,7 +277,18 @@ async def refund_payment(data: dict = Body(...), db: Session = Depends(get_db), 
             db.add(PaymentAllocation(payment_id=refund.id, biz_type='contract', biz_id=orig.contract_id,
                                      amount=-remaining, remark=f"退款冲销 {orig.payment_no}", created_by=me.id))
     apply_commission_for_payment(db, refund)
-    log_op(db, me, '收款管理', f"退款冲销 {refund.payment_no}（原单 {orig.payment_no}）金额 -{amount}", 'CREATE')
+    cust = db.query(Customer).filter(Customer.id == refund.customer_id).first()
+    svc = db.query(Service).filter(Service.id == refund.service_id).first() if refund.service_id else None
+    log_change(
+        db, me.id, '收款管理', 'CREATE',
+        f"退款冲销 {refund.payment_no}（原单 {orig.payment_no}）金额 -{amount}，"
+        f"客户：{(cust.name if cust else '-')}，服务：{(svc.name if svc else '-')}，"
+        f"支付方式：{refund.payment_method or '-'}",
+        before=None,
+        after={'amount': -amount, 'customer': cust.name if cust else None,
+               'service': svc.name if svc else None, 'payment_method': refund.payment_method},
+        labels={'amount': '退款金额', 'customer': '客户', 'service': '服务', 'payment_method': '支付方式'},
+    )
     db.commit()
     db.refresh(refund)
     return ok(_payment_dict(db, refund), "退款单已生成")

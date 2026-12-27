@@ -1,9 +1,11 @@
 """
 用户相关Schema
 """
-from pydantic import BaseModel, Field, EmailStr
+from pydantic import BaseModel, Field, EmailStr, field_validator
 from typing import Optional, List
 from datetime import datetime
+
+from app.schemas.auth import validate_password_strength
 
 
 class UserBase(BaseModel):
@@ -21,12 +23,18 @@ class UserBase(BaseModel):
 
 class UserCreate(UserBase):
     """创建用户"""
-    password: str = Field(..., description="密码", min_length=6)
+    password: str = Field(..., description="密码（至少8位，含字母和数字）", min_length=8)
     role_ids: Optional[List[int]] = Field(None, description="角色ID列表")
     dept_id: Optional[int] = Field(None, description="部门ID")
     user_type: Optional[str] = Field("staff", description="账号类型：staff/referrer")
     partner_id: Optional[int] = Field(None, description="介绍人关联合作方ID")
     wecom_userid: Optional[str] = Field(None, description="企业微信UserID")
+
+    @field_validator("password")
+    @classmethod
+    def _check_password(cls, value: str) -> str:
+        """校验初始密码强度。"""
+        return validate_password_strength(value)
 
 
 class UserUpdate(BaseModel):
@@ -72,7 +80,13 @@ class UserListResponse(BaseModel):
 
 class ResetPasswordRequest(BaseModel):
     """重置密码请求"""
-    new_password: str = Field(..., description="新密码", min_length=6)
+    new_password: str = Field(..., description="新密码（至少8位，含字母和数字）", min_length=8)
+
+    @field_validator("new_password")
+    @classmethod
+    def _check_new_password(cls, value: str) -> str:
+        """校验新密码强度。"""
+        return validate_password_strength(value)
 
 
 class UpdateStatusRequest(BaseModel):
