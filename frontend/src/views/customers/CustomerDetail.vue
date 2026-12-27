@@ -32,6 +32,56 @@
       </el-descriptions>
     </el-card>
 
+    <el-card shadow="never" class="invoice-card">
+      <el-collapse v-model="invoiceCollapse">
+        <el-collapse-item name="invoice">
+          <template #title>
+            <div class="invoice-collapse-title">
+              <span class="invoice-title">开票信息（选填）</span>
+              <span class="invoice-tip">仅用于开票与对账，不影响客户列表展示</span>
+            </div>
+          </template>
+          <el-form :model="invoiceForm" label-width="110px" class="invoice-form">
+            <el-row :gutter="16">
+              <el-col :xs="24" :sm="12" :md="8">
+                <el-form-item label="开票企业名称">
+                  <el-input v-model="invoiceForm.invoice_title" placeholder="选填" clearable />
+                </el-form-item>
+              </el-col>
+              <el-col :xs="24" :sm="12" :md="8">
+                <el-form-item label="纳税人识别号">
+                  <el-input v-model="invoiceForm.tax_no" placeholder="选填，即税号" clearable />
+                </el-form-item>
+              </el-col>
+              <el-col :xs="24" :sm="12" :md="8">
+                <el-form-item label="银行账号">
+                  <el-input v-model="invoiceForm.bank_account" placeholder="选填" clearable />
+                </el-form-item>
+              </el-col>
+              <el-col :xs="24" :sm="12" :md="8">
+                <el-form-item label="开户行">
+                  <el-input v-model="invoiceForm.bank_name" placeholder="选填" clearable />
+                </el-form-item>
+              </el-col>
+              <el-col :xs="24" :sm="12" :md="8">
+                <el-form-item label="开票地址">
+                  <el-input v-model="invoiceForm.invoice_address" placeholder="选填" clearable />
+                </el-form-item>
+              </el-col>
+              <el-col :xs="24" :sm="12" :md="8">
+                <el-form-item label="开票电话">
+                  <el-input v-model="invoiceForm.invoice_phone" placeholder="选填" clearable />
+                </el-form-item>
+              </el-col>
+            </el-row>
+            <el-form-item>
+              <el-button type="primary" :loading="invoiceSaving" @click="saveInvoice">保存开票信息</el-button>
+            </el-form-item>
+          </el-form>
+        </el-collapse-item>
+      </el-collapse>
+    </el-card>
+
     <el-card shadow="never">
       <el-tabs v-model="tab">
         <el-tab-pane :label="`跟进记录(${ov.follows.length})`" name="follows">
@@ -254,25 +304,7 @@
     </el-dialog>
 
     <!-- 新增跟进 -->
-    <el-dialog v-model="followVisible" title="新增跟进记录" width="560px">
-      <el-form :model="followForm" label-width="90px">
-        <el-form-item label="跟进方式">
-          <el-select v-model="followForm.follow_type">
-            <el-option label="电话" value="phone" /><el-option label="拜访" value="visit" />
-            <el-option label="微信" value="wechat" /><el-option label="邮件" value="email" />
-            <el-option label="其他" value="other" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="跟进内容"><el-input v-model="followForm.follow_content" type="textarea" :rows="4" /></el-form-item>
-        <el-form-item label="跟进结果"><el-input v-model="followForm.follow_result" /></el-form-item>
-        <el-form-item label="下次跟进"><el-date-picker v-model="followForm.next_follow_at" type="datetime" value-format="YYYY-MM-DD HH:mm:ss" /></el-form-item>
-        <el-form-item label="下次计划"><el-input v-model="followForm.next_follow_content" type="textarea" :rows="2" /></el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="followVisible = false">取消</el-button>
-        <el-button type="primary" @click="saveFollow">保存</el-button>
-      </template>
-    </el-dialog>
+    <QuickFollowDialog v-model="followVisible" :customer="ov.customer" @success="load" />
 
     <!-- 评论与反馈 -->
     <el-dialog v-model="commentVisible" title="评论与反馈" width="640px">
@@ -373,7 +405,7 @@ import { ref, reactive, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getCustomerDetail, updateCustomer } from '@/api/customer'
-import { createFollowRecord, getFollowRecords } from '@/api/followRecord'
+import QuickFollowDialog from '@/components/QuickFollowDialog.vue'
 import {
   customerExtApi, basedataApi, commentApi, attachmentApi, referralApi, caseExtApi
 } from '@/api/crud'
@@ -408,11 +440,52 @@ const money = (v) => (v === null || v === undefined ? '-' : '¥' + Number(v).toL
 const fbType = (s) => ({ pending: 'warning', overdue: 'danger', replied: 'success', closed: 'info' }[s] || 'info')
 const fbText = (s) => ({ pending: '待回应', overdue: '已逾期', replied: '已回应', closed: '已关闭' }[s] || s)
 
+// 开票信息（存于客户 extra_json）
+const invoiceCollapse = ref([])
+const invoiceSaving = ref(false)
+const invoiceForm = reactive({
+  invoice_title: '',
+  tax_no: '',
+  bank_account: '',
+  bank_name: '',
+  invoice_address: '',
+  invoice_phone: ''
+})
+const syncInvoiceForm = () => {
+  const extra = ov.customer?.extra_json || {}
+  Object.keys(invoiceForm).forEach((key) => {
+    invoiceForm[key] = extra[key] ?? ''
+  })
+}
+const saveInvoice = async () => {
+  if (invoiceSaving.value) return
+  invoiceSaving.value = true
+  try {
+    await updateCustomer(customerId, {
+      extra_json: {
+        invoice_title: invoiceForm.invoice_title || '',
+        tax_no: invoiceForm.tax_no || '',
+        bank_account: invoiceForm.bank_account || '',
+        bank_name: invoiceForm.bank_name || '',
+        invoice_address: invoiceForm.invoice_address || '',
+        invoice_phone: invoiceForm.invoice_phone || ''
+      }
+    })
+    ElMessage.success('开票信息已保存')
+    await load()
+  } catch (error) {
+    console.error(error)
+  } finally {
+    invoiceSaving.value = false
+  }
+}
+
 const load = async () => {
   loading.value = true
   try {
     const res = await customerExtApi.overview(customerId)
     Object.assign(ov, res)
+    syncInvoiceForm()
   } finally { loading.value = false }
 }
 const loadOptions = async () => {
@@ -464,17 +537,8 @@ const releaseToPool = async () => {
 
 // 跟进
 const followVisible = ref(false)
-const followForm = reactive({ follow_type: 'phone', follow_content: '', follow_result: '', next_follow_at: null, next_follow_content: '' })
 const openFollow = () => {
-  Object.assign(followForm, { follow_type: 'phone', follow_content: '', follow_result: '', next_follow_at: null, next_follow_content: '' })
   followVisible.value = true
-}
-const saveFollow = async () => {
-  if (!followForm.follow_content.trim()) { ElMessage.warning('请填写跟进内容'); return }
-  await createFollowRecord(customerId, { ...followForm })
-  ElMessage.success('已添加跟进')
-  followVisible.value = false
-  load()
 }
 const invalidateFollow = async (f) => {
   try {
@@ -632,4 +696,11 @@ onMounted(async () => {
 .comment-item { padding: 10px 12px; background: #f7f9f8; border-radius: 8px; margin-bottom: 8px; line-height: 1.6; }
 .reply { margin-top: 6px; color: #1f7a58; background: #eaf5ef; padding: 6px 10px; border-radius: 6px; }
 .link { color: #409eff; margin-right: 10px; }
+.invoice-card :deep(.el-card__body) { padding: 0 20px; }
+.invoice-card :deep(.el-collapse) { border-top: none; border-bottom: none; }
+.invoice-card :deep(.el-collapse-item__wrap) { border-bottom: none; }
+.invoice-collapse-title { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.invoice-title { font-size: 15px; font-weight: 600; color: #303133; }
+.invoice-tip { font-size: 12px; color: #909399; }
+.invoice-form { padding-top: 12px; }
 </style>

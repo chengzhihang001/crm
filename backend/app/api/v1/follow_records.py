@@ -3,7 +3,7 @@
 """
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from typing import Optional, List
 from datetime import datetime
 
@@ -12,7 +12,8 @@ from app.core.security import oauth2_scheme, decode_token
 from app.models.follow_record import FollowRecord
 from app.models.customer import Customer
 from app.models.user import User
-from app.api.common import check_scope_by_uid
+from app.models.customer_ext import Reminder
+from app.api.common import check_scope_by_uid, add_reminder, apply_data_scope
 from app.schemas import (
     FollowRecordCreate, FollowRecordResponse, FollowRecordListResponse
 )
@@ -21,6 +22,85 @@ router = APIRouter()
 
 
 from app.api.common import get_active_uid as get_current_user_id
+
+
+@router.get("", response_model=dict)
+async def get_all_follow_records(
+    page: int = Query(1, ge=1, description="页码"),
+    page_size: int = Query(20, ge=1, le=1000, description="每页数量"),
+    customer_id: Optional[int] = Query(None, description="客户ID"),
+    keyword: Optional[str] = Query(None, description="跟进内容或客户名称关键词"),
+    db: Session = Depends(get_db),
+    current_user_id: int = Depends(get_current_user_id)
+) -> dict:
+    """获取全局跟进记录分页列表（按客户数据范围过滤）。
+
+    Args:
+        page: 页码，从 1 开始。
+        page_size: 每页条数。
+        customer_id: 可选客户 ID 过滤。
+        keyword: 可选关键词，模糊匹配跟进内容或客户名称。
+        db: 数据库会话。
+        current_user_id: 当前登录用户 ID。
+
+    Returns:
+        dict: 统一分页响应结构。
+    """
+    query = db.query(FollowRecord, Customer.name).join(
+        Customer, Customer.id == FollowRecord.customer_id
+    ).filter(
+        FollowRecord.is_deleted == 0,
+        Customer.is_deleted == 0,
+    )
+    me = db.query(User).filter(User.id == current_user_id).first()
+    if me:
+        query = apply_data_scope(query, Customer, me)
+    if customer_id:
+        query = query.filter(FollowRecord.customer_id == customer_id)
+    if keyword:
+        query = query.filter(or_(
+            FollowRecord.follow_content.contains(keyword),
+            Customer.name.contains(keyword),
+        ))
+
+    total = query.count()
+    rows = query.order_by(FollowRecord.created_at.desc(), FollowRecord.id.desc()).offset(
+        (page - 1) * page_size
+    ).limit(page_size).all()
+
+    creator_ids = {r.created_by for r, _ in rows if r.created_by}
+    creators = {}
+    if creator_ids:
+        creators = {
+            u.id: {"id": u.id, "real_name": u.real_name}
+            for u in db.query(User).filter(User.id.in_(creator_ids)).all()
+        }
+
+    items = [{
+        "id": r.id,
+        "customer_id": r.customer_id,
+        "customer_name": cname,
+        "follow_type": r.follow_type,
+        "follow_content": r.follow_content,
+        "follow_result": r.follow_result,
+        "next_follow_at": r.next_follow_at,
+        "next_follow_content": r.next_follow_content,
+        "creator": creators.get(r.created_by),
+        "created_at": r.created_at,
+    } for r, cname in rows]
+
+    total_pages = (total + page_size - 1) // page_size
+    return {
+        "code": 200,
+        "message": "查询成功",
+        "data": {
+            "items": items,
+            "total": total,
+            "page": page,
+            "page_size": page_size,
+            "total_pages": total_pages,
+        },
+    }
 
 
 @router.get("/customer/{customer_id}", response_model=dict)
@@ -116,10 +196,32 @@ async def create_follow_record(
     db.add(record)
     
     # 更新客户的最后跟进时间和下次跟进时间
-    customer.last_follow_at = datetime.now()
+    now = datetime.now()
+    customer.last_follow_at = now
     if data.next_follow_at:
         customer.next_follow_at = data.next_follow_at
-    
+        # 将旧的未完成跟进提醒置为已完成，再生成新的跟进提醒
+        db.query(Reminder).filter(
+            Reminder.customer_id == customer_id,
+            Reminder.reminder_type == 'follow',
+            Reminder.status == 'pending',
+        ).update({
+            Reminder.status: 'done',
+            Reminder.done_at: now,
+            Reminder.done_by: current_user_id,
+        }, synchronize_session=False)
+        add_reminder(
+            db,
+            customer.owner_id or current_user_id,
+            'follow',
+            f"跟进提醒：{customer.name}",
+            data.next_follow_at,
+            biz_type='customer',
+            biz_id=customer.id,
+            customer_id=customer.id,
+            content=((data.next_follow_content or data.follow_content or '')[:200]),
+        )
+
     db.commit()
     db.refresh(record)
     

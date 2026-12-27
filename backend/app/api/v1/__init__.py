@@ -12,6 +12,7 @@ from app.api.v1.services import router as services_router
 from app.api.v1.opportunities import router as opportunities_router
 from app.api.v1.reports import router as reports_router
 from app.api.v1.follow_records import router as follow_records_router
+from app.api.v1.follow_tasks import router as follow_tasks_router
 from app.api.v1.payments import router as payments_router
 from app.api.v1.sales_targets import router as sales_targets_router
 from app.api.v1.operation_logs import router as operation_logs_router
@@ -58,11 +59,12 @@ api_router.include_router(services_router, prefix="/services", tags=["服务管�
 api_router.include_router(opportunities_router, prefix="/opportunities", tags=["销售机会"], dependencies=[Depends(perm_guard("opportunity"))])
 
 # 报表统计
-api_router.include_router(reports_router, prefix="/reports", tags=["报表统计"], dependencies=[Depends(perm_guard("report", allow_paths=("/reports/dashboard",)))])
+api_router.include_router(reports_router, prefix="/reports", tags=["报表统计"], dependencies=[Depends(perm_guard("report", allow_paths=("/reports/dashboard", "/reports/sales-cockpit")))])
 
 # 跟进记录
 api_router.include_router(follow_ext_router, prefix="/follow-records", tags=["跟进扩展"], dependencies=[Depends(perm_guard("customer"))])
 api_router.include_router(follow_records_router, prefix="/follow-records", tags=["跟进记录"], dependencies=[Depends(perm_guard("customer"))])
+api_router.include_router(follow_tasks_router, prefix="/follow-tasks", tags=["跟进任务与日历"], dependencies=[Depends(perm_guard("customer"))])
 
 # 收款管理
 api_router.include_router(payments_ext_router, prefix="/payments", tags=["收款扩展"], dependencies=[Depends(perm_guard("payment"))])

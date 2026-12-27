@@ -1,18 +1,21 @@
 """
 销售机会路由
 """
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session
 from sqlalchemy import func, or_, and_
-from typing import Optional, List
+from typing import Any, Optional, List
 from datetime import datetime, date
+from decimal import Decimal, InvalidOperation
 
 from app.core.database import get_db
 from app.core.security import oauth2_scheme, decode_token
 from app.models.opportunity import SalesOpportunity, Contract
 from app.models.customer import Customer
 from app.models.user import User
-from app.api.common import apply_data_scope, check_scope_by_uid, scope_user_ids
+from app.models.payment import Payment
+from app.api.common import apply_data_scope, check_scope_by_uid, scope_user_ids, parse_dt
+from app.schemas.customer import normalize_customer_status
 from app.schemas import (
     SalesOpportunityCreate, SalesOpportunityUpdate, SalesOpportunityResponse,
     SalesOpportunityListResponse, UpdateStageRequest, SalesFunnelResponse,
@@ -24,6 +27,162 @@ router = APIRouter()
 
 
 from app.api.common import get_active_uid as get_current_user_id
+
+
+OPPORTUNITY_STAGES: tuple[str, ...] = (
+    'lead', 'qualified', 'proposal', 'negotiation', 'closed_won', 'closed_lost',
+)
+
+
+def _to_date_value(value: Any) -> Optional[date]:
+    """将日期、时间或字符串宽松转换为 date。
+
+    Args:
+        value: 待转换的日期值。
+
+    Returns:
+        Optional[date]: 转换后的日期，无法解析时返回 None。
+    """
+    if value in (None, ''):
+        return None
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    dt = parse_dt(value)
+    if dt is not None:
+        return dt.date()
+    try:
+        return date.fromisoformat(str(value).strip()[:10])
+    except ValueError:
+        return None
+
+
+def _to_decimal_value(value: Any) -> Decimal:
+    """将数字或带逗号/元/万后缀的字符串转换为 Decimal。
+
+    Args:
+        value: 原始金额值。
+
+    Returns:
+        Decimal: 金额数值。
+
+    Raises:
+        HTTPException: 金额无法解析时返回 400。
+    """
+    if value in (None, ''):
+        return Decimal('0')
+    if isinstance(value, Decimal):
+        return value
+    try:
+        s = str(value).strip().replace(',', '').replace('，', '').replace('元', '')
+        s = s.replace('¥', '').replace('￥', '').replace(' ', '')
+        multiplier = Decimal('10000') if s.endswith('万') else Decimal('1')
+        if s.endswith('万'):
+            s = s[:-1]
+        return Decimal(s) * multiplier
+    except (InvalidOperation, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=f"金额格式不正确：{value}") from exc
+
+
+def _next_contract_no(db: Session, preferred: Any = None) -> str:
+    """生成不重复的短合同编号（不超过 20 字符，含已软删记录查重）。
+
+    Args:
+        db: 数据库会话。
+        preferred: 可选期望编号（外部源单号），合法且不重复时优先采用。
+
+    Returns:
+        str: 唯一合同编号。
+    """
+    req_no = str(preferred or '').strip()
+    if req_no and len(req_no) <= 20:
+        exists = db.query(Contract.id).filter(Contract.contract_no == req_no).first()
+        if not exists:
+            return req_no
+    day_str = datetime.now().strftime('%Y%m%d')
+    seq = int(db.query(func.count(Contract.id)).scalar() or 0) + 1
+    while True:
+        candidate = f"CT{day_str}{seq:04d}"
+        if not db.query(Contract.id).filter(Contract.contract_no == candidate).first():
+            return candidate
+        seq += 1
+
+
+def _create_contract_record(
+    db: Session,
+    customer: Customer,
+    payload: dict[str, Any],
+    current_user_id: int,
+    default_name: Optional[str] = None,
+    default_amount: Any = None,
+) -> Contract:
+    """按统一默认值规则构建合同并加入会话（flush，不提交事务）。
+
+    Args:
+        db: 数据库会话。
+        customer: 合同所属客户对象。
+        payload: 合同字段字典（支持 ContractCreate.model_dump() 或普通 dict）。
+        current_user_id: 当前操作人 ID。
+        default_name: 名称为空时的兜底名称；不传则按“客户前20字-第N份合同”生成。
+        default_amount: 金额为空时的默认金额。
+
+    Returns:
+        Contract: 已 flush 的合同 ORM 对象。
+
+    Raises:
+        HTTPException: 日期或金额不合法时返回 400。
+    """
+    payload = payload or {}
+    sign_d = _to_date_value(payload.get('sign_date')) or date.today()
+    start_d = _to_date_value(payload.get('start_date')) or sign_d
+    end_d = _to_date_value(payload.get('end_date'))
+    if end_d is None:
+        end_d = date(start_d.year, 12, 31)
+    if end_d < start_d:
+        raise HTTPException(status_code=400, detail="合同结束日期不能早于开始日期")
+
+    name = str(payload.get('name') or '').strip()
+    if not name:
+        if default_name:
+            name = default_name
+        else:
+            cnt = db.query(func.count(Contract.id)).filter(
+                Contract.customer_id == customer.id,
+                Contract.is_deleted == 0,
+            ).scalar() or 0
+            name = f"{customer.name[:20]}-第{cnt + 1}份合同"
+    name = name[:100]
+
+    raw_amount = payload.get('amount')
+    if raw_amount in (None, ''):
+        raw_amount = default_amount if default_amount is not None else Decimal('0')
+    amount = _to_decimal_value(raw_amount)
+
+    contract_status = str(payload.get('status') or 'active').strip() or 'active'
+    approval_status = str(payload.get('approval_status') or 'approved').strip() or 'approved'
+
+    contract = Contract(
+        contract_no=_next_contract_no(db, payload.get('contract_no')),
+        customer_id=customer.id,
+        opportunity_id=payload.get('opportunity_id'),
+        name=name,
+        type=str(payload.get('type') or '').strip() or '服务合同',
+        amount=amount,
+        start_date=start_d,
+        end_date=end_d,
+        sign_date=sign_d,
+        status=contract_status,
+        approval_status=approval_status,
+        description=payload.get('description'),
+        direction=payload.get('direction') or 'sale',
+        created_by=current_user_id,
+        updated_by=current_user_id,
+        is_deleted=0,
+    )
+    db.add(contract)
+    db.flush()
+    return contract
 
 
 @router.get("", response_model=dict)
@@ -88,6 +247,7 @@ async def get_opportunities(
             "actual_amount": float(opp.actual_amount) if opp.actual_amount else None,
             "actual_close_date": opp.actual_close_date,
             "win_probability": opp.win_probability,
+            "lost_reason": opp.lost_reason,
             "customer": customer_info,
             "owner": owner,
             "created_at": opp.created_at
@@ -303,6 +463,157 @@ async def update_opportunity_stage(
     }
 
 
+@router.post("/{opportunity_id}/advance", response_model=dict)
+async def advance_opportunity(
+    opportunity_id: int,
+    data: dict = Body(default_factory=dict),
+    db: Session = Depends(get_db),
+    current_user_id: int = Depends(get_current_user_id)
+) -> dict:
+    """精简推进销售机会阶段（支持默认映射或显式目标阶段）。
+
+    Args:
+        opportunity_id: 商机 ID。
+        data: 推进参数（target_stage / lost_reason / expected_amount）。
+        db: 数据库会话。
+        current_user_id: 当前登录用户 ID。
+
+    Returns:
+        dict: 推进后的阶段、赢率与实际成交金额。
+    """
+    opp = db.query(SalesOpportunity).filter(
+        SalesOpportunity.id == opportunity_id,
+        SalesOpportunity.is_deleted == 0,
+    ).first()
+    if not opp:
+        raise HTTPException(status_code=404, detail="销售机会不存在")
+    check_scope_by_uid(db, current_user_id, 'opportunity', opp, '销售机会')
+
+    body = data or {}
+    if body.get('expected_amount') not in (None, ''):
+        opp.expected_amount = _to_decimal_value(body.get('expected_amount'))
+
+    target = str(body.get('target_stage') or '').strip()
+    if target:
+        if target not in OPPORTUNITY_STAGES:
+            raise HTTPException(status_code=400, detail=f"不支持的销售阶段：{target}")
+    elif opp.stage in ('lead', 'qualified'):
+        target = 'proposal'
+    elif opp.stage in ('proposal', 'negotiation'):
+        target = 'closed_won'
+    else:
+        target = opp.stage or 'lead'
+
+    today = date.today()
+    opp.stage = target
+    if target == 'closed_won':
+        opp.win_probability = 100
+        opp.actual_close_date = today
+        if opp.actual_amount is None:
+            opp.actual_amount = opp.expected_amount
+        opp.lost_reason = None
+    elif target == 'closed_lost':
+        opp.win_probability = 0
+        opp.actual_close_date = today
+        if 'lost_reason' in body:
+            opp.lost_reason = body.get('lost_reason')
+    elif target == 'lead':
+        opp.win_probability = 30
+    elif target == 'qualified':
+        opp.win_probability = 40
+    elif target == 'proposal':
+        opp.win_probability = 60
+    elif target == 'negotiation':
+        opp.win_probability = 80
+
+    opp.updated_by = current_user_id
+    opp.updated_at = datetime.now()
+
+    if target == 'closed_won':
+        customer = db.query(Customer).filter(
+            Customer.id == opp.customer_id, Customer.is_deleted == 0
+        ).first()
+        if customer and customer.status != 'deal':
+            customer.status = normalize_customer_status('deal') or 'deal'
+            customer.updated_by = current_user_id
+            customer.updated_at = datetime.now()
+
+    db.commit()
+    return {
+        "code": 200,
+        "message": "阶段推进成功",
+        "data": {
+            "id": opp.id,
+            "stage": opp.stage,
+            "win_probability": opp.win_probability,
+            "actual_amount": float(opp.actual_amount) if opp.actual_amount is not None else None,
+        },
+    }
+
+
+@router.post("/{opportunity_id}/convert-contract", response_model=dict)
+async def convert_opportunity_to_contract(
+    opportunity_id: int,
+    data: Optional[dict] = Body(None),
+    db: Session = Depends(get_db),
+    current_user_id: int = Depends(get_current_user_id)
+) -> dict:
+    """将销售机会转为合同并标记赢单。
+
+    Args:
+        opportunity_id: 商机 ID。
+        data: 可选合同字段（name / amount / type / start_date / end_date / sign_date）。
+        db: 数据库会话。
+        current_user_id: 当前登录用户 ID。
+
+    Returns:
+        dict: 新合同标识与编号信息。
+    """
+    opp = db.query(SalesOpportunity).filter(
+        SalesOpportunity.id == opportunity_id,
+        SalesOpportunity.is_deleted == 0,
+    ).first()
+    if not opp:
+        raise HTTPException(status_code=404, detail="销售机会不存在")
+    check_scope_by_uid(db, current_user_id, 'opportunity', opp, '销售机会')
+
+    customer = db.query(Customer).filter(
+        Customer.id == opp.customer_id, Customer.is_deleted == 0
+    ).first()
+    if not customer:
+        raise HTTPException(status_code=400, detail="商机关联客户不存在")
+
+    payload = dict(data or {})
+    payload['opportunity_id'] = opp.id
+    default_amount = opp.expected_amount if opp.expected_amount is not None else Decimal('0')
+    contract = _create_contract_record(
+        db, customer, payload, current_user_id,
+        default_name=f"{customer.name} 服务合同",
+        default_amount=default_amount,
+    )
+
+    today = date.today()
+    opp.stage = 'closed_won'
+    opp.win_probability = 100
+    opp.actual_close_date = today
+    opp.actual_amount = contract.amount
+    opp.updated_by = current_user_id
+    opp.updated_at = datetime.now()
+
+    db.commit()
+    db.refresh(contract)
+    return {
+        "code": 200,
+        "message": "已生成合同",
+        "data": {
+            "id": contract.id,
+            "contract_id": contract.id,
+            "contract_no": contract.contract_no,
+            "name": contract.name,
+        },
+    }
+
+
 @router.delete("/{opportunity_id}", response_model=dict)
 async def delete_opportunity(
     opportunity_id: int,
@@ -407,15 +718,19 @@ async def get_sales_funnel(
 # 合同管理
 @router.get("/contracts/list", response_model=dict)
 async def get_contracts(
-    keyword: Optional[str] = Query(None, description="关键词搜索"),
+    keyword: Optional[str] = Query(None, description="关键词搜索（合同名/编号/客户名）"),
     customer_id: Optional[int] = Query(None, description="客户ID"),
     status: Optional[str] = Query(None, description="状态"),
+    approval_status: Optional[str] = Query(None, description="审批状态"),
+    type: Optional[str] = Query(None, description="合同类型"),
+    sign_date_start: Optional[date] = Query(None, description="签订日期起"),
+    sign_date_end: Optional[date] = Query(None, description="签订日期止"),
     page: int = Query(1, ge=1, description="页码"),
     page_size: int = Query(20, ge=1, le=1000, description="每页数量"),
     db: Session = Depends(get_db),
     current_user_id: int = Depends(get_current_user_id)
-):
-    """获取合同列表"""
+) -> dict:
+    """获取合同列表（含审批状态、回款合计、负责人姓名等聚合信息）。"""
     query = db.query(Contract).filter(Contract.is_deleted == 0)
     me = db.query(User).filter(User.id == current_user_id).first()
     if me:
@@ -423,38 +738,90 @@ async def get_contracts(
         if ids is not None:
             cust_ids = db.query(Customer.id).filter(Customer.owner_id.in_(ids))
             query = query.filter(or_(Contract.customer_id.in_(cust_ids), Contract.created_by.in_(ids)))
-    
+
     if keyword:
-        query = query.filter(Contract.name.contains(keyword))
+        matched_cust_ids = db.query(Customer.id).filter(Customer.name.contains(keyword))
+        query = query.filter(or_(
+            Contract.name.contains(keyword),
+            Contract.contract_no.contains(keyword),
+            Contract.customer_id.in_(matched_cust_ids),
+        ))
     if customer_id:
         query = query.filter(Contract.customer_id == customer_id)
     if status:
         query = query.filter(Contract.status == status)
-    
+    if approval_status:
+        query = query.filter(Contract.approval_status == approval_status)
+    if type:
+        query = query.filter(Contract.type == type)
+    if sign_date_start:
+        query = query.filter(Contract.sign_date >= sign_date_start)
+    if sign_date_end:
+        query = query.filter(Contract.sign_date <= sign_date_end)
+
     total = query.count()
-    contracts = query.order_by(Contract.created_at.desc()).offset((page - 1) * page_size).limit(page_size).all()
-    
+    contracts = query.order_by(Contract.created_at.desc(), Contract.id.desc()).offset(
+        (page - 1) * page_size
+    ).limit(page_size).all()
+
+    # 批量查询客户、回款合计与人员姓名，避免 N+1
+    cust_ids_page = {c.customer_id for c in contracts if c.customer_id}
+    cust_map = {}
+    if cust_ids_page:
+        cust_map = {
+            c.id: c for c in db.query(Customer).filter(Customer.id.in_(cust_ids_page)).all()
+        }
+
+    contract_ids = [c.id for c in contracts]
+    paid_map: dict[int, float] = {}
+    if contract_ids:
+        paid_rows = db.query(
+            Payment.contract_id, func.sum(Payment.amount)
+        ).filter(
+            Payment.contract_id.in_(contract_ids),
+            Payment.is_deleted == 0,
+        ).group_by(Payment.contract_id).all()
+        paid_map = {cid: float(total_paid or 0) for cid, total_paid in paid_rows}
+
+    user_ids = {c.created_by for c in contracts if c.created_by}
+    user_ids.update(c.owner_id for c in cust_map.values() if c.owner_id)
+    user_names = {}
+    if user_ids:
+        user_names = {
+            u.id: (u.real_name or u.username)
+            for u in db.query(User).filter(User.id.in_(user_ids)).all()
+        }
+
     items = []
     for contract in contracts:
-        customer = db.query(Customer).filter(Customer.id == contract.customer_id).first()
+        customer = cust_map.get(contract.customer_id)
         customer_info = {"id": customer.id, "name": customer.name} if customer else None
-        
+        owner_name = user_names.get(contract.created_by)
+        if not owner_name and customer:
+            owner_name = user_names.get(customer.owner_id)
+
         items.append({
             "id": contract.id,
             "contract_no": contract.contract_no,
             "name": contract.name,
             "type": contract.type,
-            "amount": float(contract.amount),
+            "amount": float(contract.amount) if contract.amount is not None else 0.0,
             "status": contract.status,
             "start_date": contract.start_date,
             "end_date": contract.end_date,
             "sign_date": contract.sign_date,
             "customer": customer_info,
-            "created_at": contract.created_at
+            "created_at": contract.created_at,
+            "approval_status": contract.approval_status,
+            "opportunity_id": contract.opportunity_id,
+            "description": contract.description,
+            "owner_name": owner_name,
+            "paid_amount": paid_map.get(contract.id, 0.0),
+            "customer_id": contract.customer_id,
         })
-    
+
     total_pages = (total + page_size - 1) // page_size
-    
+
     return {
         "code": 200,
         "message": "查询成功",
@@ -473,43 +840,23 @@ async def create_contract(
     data: ContractCreate,
     db: Session = Depends(get_db),
     current_user_id: int = Depends(get_current_user_id)
-):
-    """创建合同"""
-    # 检查客户是否存在
+) -> dict:
+    """创建合同（日期、名称、编号自动补齐默认值）。"""
     customer = db.query(Customer).filter(
         Customer.id == data.customer_id,
         Customer.is_deleted == 0
     ).first()
-    
     if not customer:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="客户不存在"
         )
     check_scope_by_uid(db, current_user_id, 'customer', customer, '客户')
-    
-    # 生成合同编号
-    count = db.query(func.count(Contract.id)).scalar()
-    contract_no = f"CT{datetime.now().strftime('%Y%m%d')}{count + 1:04d}"
-    
-    contract = Contract(
-        contract_no=contract_no,
-        customer_id=data.customer_id,
-        opportunity_id=data.opportunity_id,
-        name=data.name,
-        type=data.type,
-        amount=data.amount,
-        start_date=data.start_date,
-        end_date=data.end_date,
-        description=data.description,
-        created_by=current_user_id,
-        updated_by=current_user_id
-    )
-    
-    db.add(contract)
+
+    contract = _create_contract_record(db, customer, data.model_dump(), current_user_id)
     db.commit()
     db.refresh(contract)
-    
+
     return {
         "code": 200,
         "message": "创建成功",
@@ -517,6 +864,77 @@ async def create_contract(
             "id": contract.id,
             "contract_no": contract.contract_no,
             "name": contract.name,
+            "sign_date": contract.sign_date,
+            "start_date": contract.start_date,
+            "end_date": contract.end_date,
+            "status": contract.status,
+            "approval_status": contract.approval_status,
             "created_at": contract.created_at
         }
     }
+
+
+@router.put("/contracts/{contract_id}", response_model=dict)
+async def update_contract(
+    contract_id: int,
+    data: ContractUpdate,
+    db: Session = Depends(get_db),
+    current_user_id: int = Depends(get_current_user_id)
+) -> dict:
+    """更新合同非空字段（含审批状态）。"""
+    contract = db.query(Contract).filter(
+        Contract.id == contract_id,
+        Contract.is_deleted == 0,
+    ).first()
+    if not contract:
+        raise HTTPException(status_code=404, detail="合同不存在")
+    check_scope_by_uid(db, current_user_id, 'contract', contract, '合同')
+
+    update_data = data.model_dump(exclude_unset=True)
+    new_start = update_data.get('start_date') if update_data.get('start_date') is not None else contract.start_date
+    new_end = update_data.get('end_date') if update_data.get('end_date') is not None else contract.end_date
+    if new_start and new_end and new_end < new_start:
+        raise HTTPException(status_code=400, detail="合同结束日期不能早于开始日期")
+
+    for field, value in update_data.items():
+        if value is not None:
+            setattr(contract, field, value)
+    contract.updated_by = current_user_id
+    contract.updated_at = datetime.now()
+
+    db.commit()
+    db.refresh(contract)
+    return {
+        "code": 200,
+        "message": "更新成功",
+        "data": {
+            "id": contract.id,
+            "contract_no": contract.contract_no,
+            "name": contract.name,
+            "status": contract.status,
+            "approval_status": contract.approval_status,
+            "updated_at": contract.updated_at,
+        },
+    }
+
+
+@router.delete("/contracts/{contract_id}", response_model=dict)
+async def delete_contract(
+    contract_id: int,
+    db: Session = Depends(get_db),
+    current_user_id: int = Depends(get_current_user_id)
+) -> dict:
+    """软删除合同。"""
+    contract = db.query(Contract).filter(
+        Contract.id == contract_id,
+        Contract.is_deleted == 0,
+    ).first()
+    if not contract:
+        raise HTTPException(status_code=404, detail="合同不存在")
+    check_scope_by_uid(db, current_user_id, 'contract', contract, '合同')
+
+    contract.is_deleted = 1
+    contract.updated_by = current_user_id
+    contract.updated_at = datetime.now()
+    db.commit()
+    return {"code": 200, "message": "删除成功", "data": None}

@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.api.common import (
-    ok, num, d, get_me, get_uid, notify, log_op, log_change, get_rule, apply_data_scope,
+    ok, num, d, get_me, get_uid, notify, log_op, log_change, get_rule, set_rule, apply_data_scope,
     ensure_in_scope, scope_user_ids,
 )
 from app.utils.textnorm import norm_text, norm_phone
@@ -500,6 +500,71 @@ def _escalate_requests(db):
     return changed
 
 
+@pool_router.get("", response_model=dict)
+@pool_router.get("/list", response_model=dict)
+async def list_pool_customers(
+    keyword: Optional[str] = Query(None, description="客户名称/联系人/电话关键词"),
+    type: Optional[str] = Query(None, description="客户类型"),
+    level: Optional[str] = Query(None, description="客户等级"),
+    pool_group: Optional[str] = Query(None, description="所属公海分组"),
+    page: int = Query(1, ge=1, description="页码"),
+    page_size: int = Query(20, ge=1, le=1000, description="每页数量"),
+    db: Session = Depends(get_db),
+    me: User = Depends(get_me),
+) -> dict:
+    """获取公海池客户分页列表（支持公海分组过滤，不影响原有划转接口结构）。
+
+    Args:
+        keyword: 可选关键词，匹配客户名称、联系人或联系电话。
+        type: 可选客户类型。
+        level: 可选客户等级。
+        pool_group: 可选公海分组（存于 extra_json.pool_group）。
+        page: 页码。
+        page_size: 每页条数。
+        db: 数据库会话。
+        me: 当前登录用户。
+
+    Returns:
+        dict: 标准分页响应，items 含 pool_group 与 pool_reason。
+    """
+    q = db.query(Customer).filter(Customer.is_deleted == 0, Customer.is_in_pool == 1)
+    if keyword:
+        q = q.filter(or_(
+            Customer.name.contains(keyword),
+            Customer.contact_name.contains(keyword),
+            Customer.contact_phone.contains(keyword),
+        ))
+    if type:
+        q = q.filter(Customer.type == type)
+    if level:
+        q = q.filter(Customer.level == level)
+    if pool_group:
+        q = q.filter(Customer.extra_json["pool_group"].as_string() == pool_group)
+
+    total = q.count()
+    rows = q.order_by(Customer.pool_entered_at.desc(), Customer.id.desc()).offset(
+        (page - 1) * page_size
+    ).limit(page_size).all()
+    items = []
+    for c in rows:
+        extra = c.extra_json or {}
+        items.append({
+            "id": c.id, "customer_no": c.customer_no, "name": c.name,
+            "contact_name": c.contact_name, "contact_phone": c.contact_phone,
+            "contact_email": c.contact_email, "type": c.type, "level": c.level,
+            "status": c.status, "source": c.source, "is_in_pool": c.is_in_pool,
+            "pool_reason": c.pool_reason, "pool_group": extra.get("pool_group"),
+            "extra_json": extra, "pool_entered_at": d(c.pool_entered_at),
+            "last_follow_at": d(c.last_follow_at), "next_follow_at": d(c.next_follow_at),
+            "created_at": d(c.created_at),
+            "tags": [{"id": t.id, "name": t.name, "color": t.color} for t in (c.tags or [])],
+        })
+    return ok({
+        "items": items, "total": total, "page": page, "page_size": page_size,
+        "total_pages": (total + page_size - 1) // page_size if page_size else 0,
+    }, "查询成功")
+
+
 @pool_router.get("/dormant", response_model=dict)
 async def dormant_candidates(db: Session = Depends(get_db), me: User = Depends(get_me)):
     """可划转名单：在库客户（有负责人）超过 N 天无有效跟进"""
@@ -537,6 +602,204 @@ async def dormant_candidates(db: Session = Depends(get_db), me: User = Depends(g
         })
     items.sort(key=lambda x: -x["days_since_follow"])
     return ok({"threshold_days": threshold, "items": items})
+
+
+# ============================ 超期未跟进公海回收 ============================
+RECYCLE_DAYS_RULE_KEY = 'recycle_no_follow_days'
+
+
+def _can_edit_recycle_rule(db: Session, me: User) -> bool:
+    """判断用户是否有权修改全局回收天数规则（超管或全部数据范围角色）。"""
+    return bool(me.is_superuser or scope_user_ids(db, me) is None)
+
+
+def _recycle_candidate_query(db: Session, me: User, days: int):
+    """构建超期未跟进公海回收候选查询。
+
+    口径：在库且有负责人、未删除、非成交客户；按 COALESCE(last_follow_at, created_at)
+    计算最后活跃时间，早于当前时间往前推 days 天即为超期。自动排除认领保护期内客户，
+    并按当前用户数据范围过滤，确保普通销售只能处理自己权限内的客户。
+
+    Args:
+        db: 数据库会话。
+        me: 当前登录用户。
+        days: 超期天数阈值。
+
+    Returns:
+        Query: 符合条件的客户查询对象。
+    """
+    days = max(1, int(days or 30))
+    now = datetime.now()
+    cutoff = now - timedelta(days=days)
+    q = db.query(Customer).filter(
+        Customer.is_deleted == 0,
+        Customer.is_in_pool == 0,
+        Customer.owner_id.isnot(None),
+        Customer.status != 'deal',
+        or_(
+            and_(Customer.last_follow_at.isnot(None), Customer.last_follow_at <= cutoff),
+            and_(Customer.last_follow_at.is_(None), Customer.created_at <= cutoff),
+        ),
+    )
+    protect_days = get_rule(db, 'claim_protect_days', 15)
+    if protect_days and protect_days > 0:
+        protect_since = now - timedelta(days=protect_days)
+        sub_q = db.query(PoolLog.customer_id).filter(
+            PoolLog.action == 'claim',
+            PoolLog.created_at >= protect_since,
+            PoolLog.customer_id.isnot(None),
+        ).distinct()
+        q = q.filter(~Customer.id.in_(sub_q))
+    return apply_data_scope(q, Customer, me)
+
+
+def _recycle_rule_payload(db: Session, me: User) -> dict:
+    """组装回收规则配置返回体。"""
+    return {
+        "days": get_rule(db, RECYCLE_DAYS_RULE_KEY, 30),
+        "protect_days": get_rule(db, 'claim_protect_days', 15),
+        "min_days": 7,
+        "max_days": 180,
+        "can_edit_rule": _can_edit_recycle_rule(db, me),
+    }
+
+
+@pool_router.get("/recycle-rule", response_model=dict)
+async def get_recycle_rule(db: Session = Depends(get_db), me: User = Depends(get_me)) -> dict:
+    """查询基于最近跟进时间的公海回收规则配置。"""
+    return ok(_recycle_rule_payload(db, me))
+
+
+@pool_router.put("/recycle-rule", response_model=dict)
+async def update_recycle_rule(
+    data: dict = Body(...),
+    db: Session = Depends(get_db),
+    me: User = Depends(get_me),
+) -> dict:
+    """保存公海回收超期天数规则（仅超管或全数据范围角色可改）。"""
+    if not _can_edit_recycle_rule(db, me):
+        raise HTTPException(403, "仅管理员可修改全局回收规则")
+    try:
+        days = int(data.get('days'))
+    except (TypeError, ValueError):
+        raise HTTPException(400, "回收天数必须为整数")
+    if days < 7 or days > 180:
+        raise HTTPException(400, "回收天数须在 7 至 180 天之间")
+    before = get_rule(db, RECYCLE_DAYS_RULE_KEY, 30)
+    set_rule(db, RECYCLE_DAYS_RULE_KEY, days, me.id)
+    log_change(
+        db, me.id, 'customers', 'UPDATE',
+        f"修改公海超期回收规则：{before} 天 -> {days} 天",
+        before={'recycle_no_follow_days': before},
+        after={'recycle_no_follow_days': days},
+    )
+    db.commit()
+    return ok(_recycle_rule_payload(db, me), "回收规则已保存")
+
+
+@pool_router.get("/recycle-candidates", response_model=dict)
+async def list_recycle_candidates(
+    days: Optional[int] = Query(None, ge=7, le=180, description="超期天数（默认取已保存规则）"),
+    limit: int = Query(500, ge=1, le=2000, description="预览条数上限"),
+    db: Session = Depends(get_db),
+    me: User = Depends(get_me),
+) -> dict:
+    """预览超期未跟进的回收候选客户（只读预览，不修改任何客户归属）。"""
+    eff_days = int(days) if days else get_rule(db, RECYCLE_DAYS_RULE_KEY, 30)
+    q = _recycle_candidate_query(db, me, eff_days).order_by(
+        func.coalesce(Customer.last_follow_at, Customer.created_at).asc(),
+        Customer.id.asc(),
+    )
+    total = q.count()
+    rows = q.limit(limit).all()
+    owner_ids = {c.owner_id for c in rows if c.owner_id}
+    owner_map = {}
+    if owner_ids:
+        owner_map = {
+            u.id: (u.real_name or u.username)
+            for u in db.query(User).filter(User.id.in_(owner_ids)).all()
+        }
+    now = datetime.now()
+    items = []
+    for c in rows:
+        base = c.last_follow_at or c.created_at
+        items.append({
+            "id": c.id,
+            "customer_no": c.customer_no,
+            "name": c.name,
+            "owner_id": c.owner_id,
+            "owner_name": owner_map.get(c.owner_id),
+            "status": c.status,
+            "last_follow_at": d(c.last_follow_at),
+            "days_since_follow": (now - base).days if base else None,
+            "next_follow_at": d(c.next_follow_at),
+            "created_at": d(c.created_at),
+        })
+    return ok({"days": eff_days, "total": total, "items": items})
+
+
+@pool_router.post("/recycle-execute", response_model=dict)
+async def execute_recycle(
+    data: dict = Body(...),
+    db: Session = Depends(get_db),
+    me: User = Depends(get_me),
+) -> dict:
+    """执行公海回收：将明确指定且复核仍符合条件的客户释放回公海（pool_reason=no_follow）。
+
+    Args:
+        data: 包含 customer_ids（待回收客户 ID 列表，必填非空）与 days（复核用天数阈值）。
+        db: 数据库会话。
+        me: 当前登录用户。
+
+    Returns:
+        dict: 实际回收数量与跳过数量。
+    """
+    raw_ids = data.get('customer_ids') if isinstance(data, dict) else None
+    if not isinstance(raw_ids, list) or not raw_ids:
+        raise HTTPException(400, "请指定要回收的客户列表")
+    try:
+        id_set = {int(x) for x in raw_ids if x is not None}
+    except (TypeError, ValueError):
+        raise HTTPException(400, "客户 ID 格式不正确")
+    if len(id_set) > 2000:
+        raise HTTPException(400, "单次回收最多 2000 个客户")
+    try:
+        eff_days = int(data.get('days')) if data.get('days') else get_rule(db, RECYCLE_DAYS_RULE_KEY, 30)
+    except (TypeError, ValueError):
+        raise HTTPException(400, "回收天数格式不正确")
+    if eff_days < 7 or eff_days > 180:
+        eff_days = get_rule(db, RECYCLE_DAYS_RULE_KEY, 30)
+
+    valid_rows = _recycle_candidate_query(db, me, eff_days).filter(Customer.id.in_(id_set)).all()
+    now = datetime.now()
+    recycled = 0
+    for c in valid_rows:
+        old_owner = c.owner_id
+        c.is_in_pool = 1
+        c.owner_id = None
+        c.pool_reason = 'no_follow'
+        c.pool_entered_at = now
+        c.updated_by = me.id
+        c.updated_at = now
+        db.add(PoolLog(
+            customer_id=c.id, action='release', from_owner_id=old_owner, to_owner_id=None,
+            reason='no_follow', operator_id=me.id, remark=f"超过{eff_days}天未跟进回收到公海",
+        ))
+        log_change(
+            db, me.id, 'customers', 'UPDATE',
+            f"超期未跟进回收入公海：{c.name}（ID {c.id}）",
+            before={'owner_id': old_owner, 'is_in_pool': 0},
+            after={'owner_id': None, 'is_in_pool': 1, 'pool_reason': 'no_follow'},
+        )
+        if old_owner:
+            notify(
+                db, old_owner, 'system', f"客户超期未跟进已入公海：{c.name}",
+                f"客户 {c.name} 超过 {eff_days} 天未跟进，已回收到公海池。",
+                'customer', c.id,
+            )
+        recycled += 1
+    db.commit()
+    return ok({"recycled": recycled, "skipped": len(id_set) - recycled}, f"已回收 {recycled} 个客户到公海")
 
 
 @pool_router.post("/transfer-requests", response_model=dict)

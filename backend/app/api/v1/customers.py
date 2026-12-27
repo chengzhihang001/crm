@@ -49,17 +49,20 @@ async def get_customers(
     source: Optional[str] = Query(None, description="客户来源"),
     owner_id: Optional[int] = Query(None, description="负责人ID"),
     is_in_pool: Optional[int] = Query(None, description="是否在公海池"),
+    tag_id: Optional[int] = Query(None, description="标签ID"),
+    pool_group: Optional[str] = Query(None, description="所属公海分组"),
     page: int = Query(1, ge=1, description="页码"),
     page_size: int = Query(20, ge=1, le=1000, description="每页数量"),
     db: Session = Depends(get_db),
     current_user_id: int = Depends(get_current_user_id)
 ):
-    """获取客户列表"""
+    """获取客户列表（支持标签、公海分组筛选）"""
     query = db.query(Customer).filter(Customer.is_deleted == 0)
     me = db.query(User).filter(User.id == current_user_id).first()
-    if me:
+    # 公海客户无负责人（owner_id 为空），查询公海列表时不按负责人数据范围过滤，保证普通销售可领取
+    if me and is_in_pool != 1:
         query = apply_data_scope(query, Customer, me)
-    
+
     # 应用筛选条件
     if keyword:
         nk = norm_text(keyword)
@@ -91,7 +94,11 @@ async def get_customers(
         query = query.filter(Customer.owner_id == owner_id)
     if is_in_pool is not None:
         query = query.filter(Customer.is_in_pool == is_in_pool)
-    
+    if tag_id is not None:
+        query = query.filter(Customer.tags.any(CustomerTag.id == tag_id))
+    if pool_group:
+        query = query.filter(Customer.extra_json["pool_group"].as_string() == pool_group)
+
     # 统计总数
     total = query.count()
     
@@ -129,6 +136,9 @@ async def get_customers(
             "owner": owner,
             "tags": tags,
             "is_in_pool": customer.is_in_pool,
+            "extra_json": customer.extra_json or {},
+            "pool_group": (customer.extra_json or {}).get('pool_group'),
+            "pool_reason": customer.pool_reason,
             "last_follow_at": customer.last_follow_at,
             "next_follow_at": customer.next_follow_at,
             "created_at": customer.created_at
@@ -196,6 +206,7 @@ async def create_customer(
         industry=data.industry,
         scale=data.scale,
         remark=data.remark,
+        extra_json=dict(data.extra_json or {}),
         owner_id=current_user_id,
         department_id=(getattr(data, 'department_id', None) or (me.dept_id if me else None)),
         created_by=current_user_id,
@@ -355,6 +366,8 @@ async def get_customer(
             "owner": owner,
             "tags": tags,
             "is_in_pool": customer.is_in_pool,
+            "extra_json": customer.extra_json or {},
+            "pool_group": (customer.extra_json or {}).get('pool_group'),
             "last_follow_at": customer.last_follow_at,
             "next_follow_at": customer.next_follow_at,
             "remark": customer.remark,
@@ -396,14 +409,21 @@ async def update_customer(
         else:
             update_data['status'] = norm_status
 
-    # 处理标签
+    # 处理标签与扩展字段（extra_json 浅合并，保留未提交的已有键）
     tag_ids = update_data.pop('tag_ids', None)
+    incoming_extra = update_data.pop('extra_json', None)
     before_snap = {field: getattr(customer, field, None) for field in update_data}
     before_tags = sorted(t.id for t in (customer.tags or [])) if tag_ids is not None else None
 
     for field, value in update_data.items():
         if value is not None:
             setattr(customer, field, value)
+
+    if incoming_extra is not None:
+        before_snap['extra_json'] = dict(customer.extra_json or {})
+        merged_extra = dict(customer.extra_json or {})
+        merged_extra.update(incoming_extra)
+        customer.extra_json = merged_extra
 
     customer.updated_by = current_user_id
     customer.updated_at = datetime.now()

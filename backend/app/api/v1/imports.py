@@ -4,9 +4,10 @@
 - 客户按名称/手机号/别名强制查重，重复的合并进现有客户档案（加别名）并记录跳过原因；
 - 每次导入生成批次与逐行结果，异常行可直接在界面查看。
 """
-from datetime import datetime
-from decimal import Decimal
-from typing import Optional
+import re
+from datetime import datetime, timedelta
+from decimal import Decimal, InvalidOperation
+from typing import Any, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Body
 from sqlalchemy.orm import Session
 
@@ -14,8 +15,9 @@ from app.core.database import get_db
 from app.api.common import ok, d, get_me, get_uid, next_no, log_op, parse_dt
 from app.utils.textnorm import norm_text, norm_phone
 from app.models.customer_ext import ImportBatch, ImportRaw, Contact, CustomerAlias
-from app.models.customer import Customer
+from app.models.customer import Customer, CustomerTag
 from app.models.follow_record import FollowRecord
+from app.models.opportunity import SalesOpportunity, Contract
 from app.models.user import User
 from app.schemas.customer import normalize_customer_status
 
@@ -28,7 +30,8 @@ SUPPORTED_FIELDS = {
         ("source", "来源", False), ("contact_name", "联系人", False),
         ("contact_phone", "联系电话", False), ("contact_email", "邮箱", False),
         ("address", "地址", False), ("industry", "行业", False), ("scale", "规模", False),
-        ("remark", "备注", False),
+        ("remark", "备注", False), ("tag_names", "业务标签", False),
+        ("pool_group", "所属公海", False),
     ],
     "follow_record": [
         ("customer_name", "客户名称*（用于匹配客户）", True), ("content", "跟进内容*", True),
@@ -40,7 +43,294 @@ SUPPORTED_FIELDS = {
         ("position", "职务", False), ("phone", "手机号", False), ("wechat", "微信", False),
         ("email", "邮箱", False),
     ],
+    "opportunity": [
+        ("name", "商机名称", False), ("customer_name", "客户名称*（用于匹配客户）", True),
+        ("stage", "销售阶段", False), ("expected_amount", "预计成交金额", False),
+        ("win_probability", "赢率", False), ("lost_reason", "输单原因", False),
+        ("owner_name", "销售负责人", False),
+    ],
+    "contract": [
+        ("name", "合同名称", False), ("customer_name", "客户名称*（用于匹配客户）", True),
+        ("contract_no", "合同编号", False), ("type", "合同类型", False),
+        ("amount", "合同金额", False),
+        ("sign_date", "签订日期", False), ("start_date", "开始日期", False),
+        ("end_date", "结束日期", False), ("approval_status", "审批状态", False),
+    ],
 }
+
+# 简道云中文表头候选别名（按优先级排序；英文目标字段名自动作为兜底候选）
+_JDY_ALIASES: dict[str, dict[str, list[str]]] = {
+    "customer": {
+        "name": ["客户名称"],
+        "customer_no": ["客户编码", "客户编号"],
+        "contact_name": ["客户联系人", "联系人姓名"],
+        "contact_phone": ["联系人手机", "联系人手机号", "手机"],
+        "source": ["客户来源"],
+        "level": ["客户级别", "客户等级"],
+        "status": ["客户状态"],
+        "industry": ["所属行业"],
+        "address": ["客户地址"],
+        "remark": ["备注"],
+        "tag_names": ["客户分类"],
+        "pool_group": ["所属公海"],
+        "owner_name": ["销售负责人", "负责人", "归属人"],
+        "type": ["客户类型"],
+        "contact_email": ["联系邮箱", "邮箱"],
+        "scale": ["企业规模", "规模"],
+    },
+    "follow_record": {
+        "content": ["跟进记录", "跟进内容"],
+        "customer_name": ["客户名称"],
+        "follow_type": ["跟进方式"],
+        "result": ["跟进结果"],
+        "created_at": ["跟进时间"],
+        "owner_name": ["跟进人", "归属人"],
+    },
+    "contact": {
+        "name": ["联系人姓名"],
+        "customer_name": ["客户名称"],
+        "phone": ["联系人手机号", "联系人手机", "手机"],
+        "position": ["职务"],
+        "wechat": ["微信号"],
+        "email": ["邮箱"],
+    },
+    "opportunity": {
+        "name": ["商机名称"],
+        "customer_name": ["客户名称"],
+        "stage": ["销售阶段", "阶段类型"],
+        "expected_amount": ["预计成交价", "预计金额", "商机金额"],
+        "win_probability": ["赢率"],
+        "lost_reason": ["输单原因"],
+        "owner_name": ["销售负责人"],
+    },
+    "contract": {
+        "name": ["销售订单名称", "合同名称"],
+        "customer_name": ["客户名称"],
+        "type": ["合同类型"],
+        "amount": ["销售订单金额/元", "订单合同价", "销售订单金额", "合同金额"],
+        "sign_date": ["订单签订日期", "签订日期"],
+        "start_date": ["合同开始日期"],
+        "end_date": ["合同结束日期", "订单交付日期"],
+        "approval_status": ["审批结果"],
+    },
+}
+
+
+def _non_empty_cell(value: Any) -> bool:
+    """判断导入单元格值是否为非空值（数值 0 视为有效值）。"""
+    return value is not None and (not isinstance(value, str) or bool(value.strip()))
+
+
+def jdy_auto_mapping(entity: str, sample_row: dict) -> dict:
+    """根据简道云样本行的中文表头自动生成“目标字段 -> 源表头”映射。
+
+    对每个目标字段按候选表头优先级取样本行中第一个值非空的列名；若中文表头均未命中，
+    兼容样本行已使用英文目标字段名（如 name、amount）的情况。
+
+    Args:
+        entity: 目标实体（customer/follow_record/contact/opportunity/contract）。
+        sample_row: 简道云导出的一行原始字典数据。
+
+    Returns:
+        dict: 形如 {target_field: source_header} 的映射字典。
+    """
+    if not isinstance(sample_row, dict):
+        return {}
+    alias_map = _JDY_ALIASES.get(entity, {})
+    supported_keys = [f for f, _, _ in SUPPORTED_FIELDS.get(entity, [])]
+    targets = list(dict.fromkeys(supported_keys + list(alias_map.keys())))
+
+    result: dict[str, str] = {}
+    for target in targets:
+        candidates = list(alias_map.get(target, []))
+        if target not in candidates:
+            candidates.append(target)
+        for header in candidates:
+            if header in sample_row and _non_empty_cell(sample_row[header]):
+                result[target] = header
+                break
+    return result
+
+
+def _parse_import_dt(value: Any) -> Optional[datetime]:
+    """宽松解析导入日期，兼容 Excel 40000~60000 浮点日期序列号。"""
+    if value in (None, ''):
+        return None
+    dt = parse_dt(value)
+    if dt is not None:
+        return dt
+    try:
+        num = float(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+    if 40000 <= num <= 60000:
+        return datetime(1899, 12, 30) + timedelta(days=num)
+    return None
+
+
+def _parse_import_amount(value: Any) -> Decimal:
+    """解析导入金额，支持逗号、人民币符号、元、末尾“万”等单位。
+
+    Raises:
+        ValueError: 金额格式非法时抛出中文错误。
+    """
+    if value in (None, ''):
+        return Decimal('0')
+    if isinstance(value, Decimal):
+        return value
+    try:
+        s = str(value).strip().replace(',', '').replace('，', '')
+        s = s.replace('元', '').replace('¥', '').replace('￥', '').replace(' ', '')
+        multiplier = Decimal('10000') if s.endswith('万') else Decimal('1')
+        if s.endswith('万'):
+            s = s[:-1]
+        return Decimal(s) * multiplier
+    except (InvalidOperation, ValueError) as exc:
+        raise ValueError(f"金额格式不正确：{value}") from exc
+
+
+def _parse_import_probability(value: Any) -> Optional[int]:
+    """解析赢率（支持 '30%'、0~1 小数或 0~100 数字），返回 0~100 整数。"""
+    if value in (None, ''):
+        return None
+    has_pct = isinstance(value, str) and value.strip().endswith('%')
+    s = str(value).strip()
+    if has_pct:
+        s = s[:-1].strip()
+    try:
+        num = float(s)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"赢率格式不正确：{value}") from exc
+    if not has_pct and 0 < num <= 1:
+        num *= 100
+    return max(0, min(100, int(round(num))))
+
+
+def _map_import_level(value: Any) -> str:
+    """将 'B2类客户'、'C类客户' 等等级归一化为 A/B/C。"""
+    s = str(value or '').strip().upper()
+    if s[:1] in ('A', 'B', 'C'):
+        return s[:1]
+    return 'C'
+
+
+def _map_import_customer_status(value: Any) -> str:
+    """将简道云中文客户状态映射为标准客户状态编码。"""
+    s = str(value or '').strip()
+    cn_map = {
+        '潜在客户': 'lead', '线索': 'lead', '线索客户': 'lead',
+        '意向客户': 'intentional', '商机客户': 'intentional', '意向': 'intentional',
+        '洽谈客户': 'negotiating', '洽谈': 'negotiating',
+        '成交客户': 'deal', '成交': 'deal',
+        '流失客户': 'lost', '流失': 'lost',
+    }
+    if s in cn_map:
+        return cn_map[s]
+    try:
+        return normalize_customer_status(s) or 'lead'
+    except ValueError:
+        return 'lead'
+
+
+def _map_import_follow_type(value: Any) -> str:
+    """将中文跟进方式映射为 phone/visit/wechat/email/other。"""
+    s = str(value or '').strip()
+    low = s.lower()
+    if low in ('phone', 'visit', 'wechat', 'email', 'other'):
+        return low
+    if any(k in s for k in ('电话', '电销', '外呼')):
+        return 'phone'
+    if any(k in s for k in ('拜访', '上门')):
+        return 'visit'
+    if '微信' in s:
+        return 'wechat'
+    if any(k in s for k in ('邮件', '邮箱')):
+        return 'email'
+    return 'other'
+
+
+def _map_import_opp_stage(value: Any) -> str:
+    """将简道云销售阶段文本映射为标准商机阶段编码。"""
+    s = str(value or '').strip()
+    low = s.lower()
+    legal = {'lead', 'qualified', 'proposal', 'negotiation', 'closed_won', 'closed_lost'}
+    if low in legal:
+        return low
+    if '赢单' in s or '成交' in s:
+        return 'closed_won'
+    if '输单' in s or '流失' in s:
+        return 'closed_lost'
+    if '需求发现' in s or '线索' in s:
+        return 'lead'
+    if '方案' in s or '报价' in s or '进行中' in s:
+        return 'proposal'
+    if '资质' in s:
+        return 'qualified'
+    if '谈判' in s:
+        return 'negotiation'
+    return 'lead'
+
+
+def _map_import_approval_status(value: Any) -> str:
+    """将审批结果中文文本映射为 approved/pending/rejected/none。"""
+    s = str(value or '').strip()
+    low = s.lower()
+    if low in ('approved', 'pending', 'rejected', 'none'):
+        return low
+    if '无需审批' in s:
+        return 'none'
+    if any(k in s for k in ('不通过', '拒绝', '驳回')):
+        return 'rejected'
+    if '通过' in s:
+        return 'approved'
+    if '审批中' in s or '待审批' in s:
+        return 'pending'
+    return 'approved'
+
+
+def _match_owner_user_id(db: Session, owner_name: Any, default_user_id: int) -> int:
+    """按真实姓名匹配用户 ID，未匹配到时返回默认用户 ID。"""
+    name = str(owner_name or '').strip()
+    if name:
+        user = db.query(User).filter(
+            User.real_name == name, User.is_deleted == 0
+        ).first()
+        if user:
+            return user.id
+    return default_user_id
+
+
+def _resolve_customer_tags(db: Session, tag_names_raw: Any) -> list[CustomerTag]:
+    """解析标签字符串（支持 /、、,、空格分隔），查找或创建标签对象列表。"""
+    if tag_names_raw in (None, ''):
+        return []
+    parts = [p.strip() for p in re.split(r'[/、,，\s]+', str(tag_names_raw)) if p.strip()]
+    tags: list[CustomerTag] = []
+    seen: set[str] = set()
+    for part in parts:
+        name = part[:50]
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        tag = db.query(CustomerTag).filter(CustomerTag.name == name).first()
+        if not tag:
+            tag = CustomerTag(name=name, color='#1890ff', status=1, is_deleted=0)
+            db.add(tag)
+            db.flush()
+        tags.append(tag)
+    return tags
+
+
+def _import_opportunity_no(db: Session, raw_id: int) -> str:
+    """生成不超过 20 字符的唯一商机编号（OP + 18 位原始行 ID）。"""
+    base_num = int(raw_id) % (10 ** 18)
+    while True:
+        candidate = f"OP{base_num:018d}"
+        if not db.query(SalesOpportunity.id).filter(
+            SalesOpportunity.opportunity_no == candidate
+        ).first():
+            return candidate
+        base_num = (base_num + 1) % (10 ** 18)
 
 
 def _batch_dict(b: ImportBatch):
@@ -84,8 +374,9 @@ async def create_batch(data: dict = Body(...), db: Session = Depends(get_db), me
     entity = data.get('entity') or 'customer'
     if entity not in SUPPORTED_FIELDS:
         raise HTTPException(400, f"不支持的导入对象：{entity}")
+    batch_source = 'jiandaoyun' if data.get('preset') == 'jiandaoyun' else (data.get('source') or 'other')
     batch = ImportBatch(
-        batch_no=next_no(db, 'import'), source=data.get('source') or 'other',
+        batch_no=next_no(db, 'import'), source=batch_source,
         file_name=data.get('file_name'), status='pending', total_rows=len(rows),
         success_rows=0, fail_rows=0, remark=data.get('remark'), created_by=me.id,
     )
@@ -155,16 +446,44 @@ def _map_row(raw_row: dict, mapping: dict, defaults: dict):
 
 
 @router.post("/batches/{batch_id}/run", response_model=dict)
-async def run_batch(batch_id: int, data: dict = Body(...), db: Session = Depends(get_db), me: User = Depends(get_me)):
+async def run_batch(batch_id: int, data: dict = Body(...), db: Session = Depends(get_db), me: User = Depends(get_me)) -> dict:
+    """执行导入批次（简道云批次支持自动表头映射，普通批次沿用显式映射）。"""
+    from app.api.v1.opportunities import _create_contract_record
+
     b = db.query(ImportBatch).filter(ImportBatch.id == batch_id).first()
     if not b:
         raise HTTPException(404, "导入批次不存在")
-    mapping = data.get('mapping') or {}
-    defaults = data.get('defaults') or {}
-    if not mapping:
-        raise HTTPException(400, "请先配置字段映射（mapping）")
+    body = data or {}
+    mapping = dict(body.get('mapping') or {})
+    defaults = body.get('defaults') or {}
     raws = db.query(ImportRaw).filter(ImportRaw.batch_id == batch_id, ImportRaw.status == 'pending') \
         .order_by(ImportRaw.id).all()
+
+    is_jdy = (
+        body.get('preset') == 'jiandaoyun'
+        or defaults.get('preset') == 'jiandaoyun'
+        or b.source == 'jiandaoyun'
+    )
+    if is_jdy:
+        entity_name = raws[0].entity if raws else None
+        sample_row = raws[0].raw_json if raws and isinstance(raws[0].raw_json, dict) else None
+        if sample_row is None:
+            first_raw = db.query(ImportRaw).filter(ImportRaw.batch_id == batch_id) \
+                .order_by(ImportRaw.id).first()
+            if first_raw is not None:
+                entity_name = entity_name or first_raw.entity
+                sample_row = first_raw.raw_json if isinstance(first_raw.raw_json, dict) else {}
+        auto_mapping = jdy_auto_mapping(entity_name or 'customer', sample_row or {})
+        merged_mapping = dict(auto_mapping)
+        # 调用方非空映射值优先覆盖自动映射，未传字段由自动映射补齐
+        for k, v in mapping.items():
+            if v not in (None, ''):
+                merged_mapping[k] = v
+        mapping = merged_mapping
+
+    if not mapping:
+        raise HTTPException(400, "请先配置字段映射（mapping）")
+
     before_status = b.status
     b.status = 'running'
     b.started_at = datetime.now()
@@ -172,6 +491,7 @@ async def run_batch(batch_id: int, data: dict = Body(...), db: Session = Depends
     success = 0
     fail = 0
     errors = []
+    now_dt = datetime.now()
     for r in raws:
         row = r.raw_json or {}
         mapped = _map_row(row, mapping, defaults)
@@ -202,20 +522,38 @@ async def run_batch(batch_id: int, data: dict = Body(...), db: Session = Depends
                     errors.append({"raw_id": r.id, "row": row, "error": r.error})
                     db.commit()
                     continue
+
+                pool_group = str(mapped.get('pool_group') or '').strip()
+                in_pool_explicit = defaults.get('is_in_pool') in (1, '1', True)
+                owner_uid = _match_owner_user_id(db, mapped.get('owner_name'), me.id)
                 c = Customer(
                     customer_no=next_no(db, 'customer'), name=name, norm_name=norm,
                     parsed_phone=norm_phone(phone) or None,
-                    type=mapped.get('type') or 'enterprise', level=mapped.get('level') or 'C',
-                    status=normalize_customer_status(mapped.get('status')) or 'lead',
+                    type=mapped.get('type') or 'enterprise',
+                    level=_map_import_level(mapped.get('level')),
+                    status=_map_import_customer_status(mapped.get('status')),
                     source=mapped.get('source') or ('简道云导入' if b.source == 'jiandaoyun' else '导入'),
                     contact_name=mapped.get('contact_name'), contact_phone=phone or None,
                     contact_email=mapped.get('contact_email'), address=mapped.get('address'),
                     industry=mapped.get('industry'), scale=mapped.get('scale'),
-                    remark=mapped.get('remark'), owner_id=me.id, department_id=me.dept_id,
+                    remark=mapped.get('remark'),
+                    owner_id=None if in_pool_explicit else owner_uid,
+                    is_in_pool=1 if in_pool_explicit else 0,
+                    pool_entered_at=now_dt if in_pool_explicit else None,
+                    department_id=me.dept_id,
+                    extra_json={},
                     created_by=me.id, updated_by=me.id,
                 )
                 db.add(c)
                 db.flush()
+                if pool_group:
+                    merged_extra = dict(c.extra_json or {})
+                    merged_extra['pool_group'] = pool_group
+                    c.extra_json = merged_extra
+                tags = _resolve_customer_tags(db, mapped.get('tag_names'))
+                for tag in tags:
+                    if tag not in c.tags:
+                        c.tags.append(tag)
                 r.status = 'success'
                 r.target_table = 'customers'
                 r.target_id = c.id
@@ -228,10 +566,12 @@ async def run_batch(batch_id: int, data: dict = Body(...), db: Session = Depends
                 cust = _find_customer_by_name(db, cust_name) if cust_name else None
                 if not cust:
                     raise ValueError(f"找不到客户：{cust_name or '未填写'}")
-                created_at = parse_dt(mapped.get('created_at')) or datetime.now()
+                created_at = _parse_import_dt(mapped.get('created_at')) or datetime.now()
                 fr = FollowRecord(
-                    customer_id=cust.id, follow_type=mapped.get('follow_type') or 'other',
-                    follow_content=content, follow_result=mapped.get('result'),
+                    customer_id=cust.id,
+                    follow_type=_map_import_follow_type(mapped.get('follow_type')),
+                    follow_content=content,
+                    follow_result=(str(mapped.get('result'))[:50] if mapped.get('result') is not None else None),
                     created_by=me.id, created_at=created_at, is_valid=1,
                 )
                 db.add(fr)
@@ -259,16 +599,72 @@ async def run_batch(batch_id: int, data: dict = Body(...), db: Session = Depends
                 r.target_table = 'contacts'
                 r.target_id = ct.id
                 success += 1
+            elif r.entity == 'opportunity':
+                cust_name = str(mapped.get('customer_name') or '').strip()
+                cust = _find_customer_by_name(db, cust_name) if cust_name else None
+                if not cust:
+                    raise ValueError("客户不存在，请先导入客户")
+                stage = _map_import_opp_stage(mapped.get('stage'))
+                expected_amount = _parse_import_amount(mapped.get('expected_amount'))
+                win_prob = _parse_import_probability(mapped.get('win_probability'))
+                opp_name = str(mapped.get('name') or '').strip()[:100] or f"{cust.name} 商机"[:100]
+                owner_uid = _match_owner_user_id(db, mapped.get('owner_name'), me.id)
+                opp = SalesOpportunity(
+                    opportunity_no=_import_opportunity_no(db, r.id),
+                    customer_id=cust.id, name=opp_name, stage=stage,
+                    source='简道云导入' if b.source == 'jiandaoyun' else '导入',
+                    expected_amount=expected_amount, win_probability=win_prob,
+                    lost_reason=(str(mapped.get('lost_reason'))[:255] if mapped.get('lost_reason') else None),
+                    owner_id=owner_uid, created_by=me.id, updated_by=me.id, is_deleted=0,
+                )
+                if stage == 'closed_won':
+                    opp.actual_amount = expected_amount
+                    opp.actual_close_date = now_dt.date()
+                    if opp.win_probability is None:
+                        opp.win_probability = 100
+                elif stage == 'closed_lost' and opp.win_probability is None:
+                    opp.win_probability = 0
+                db.add(opp)
+                db.flush()
+                r.status = 'success'
+                r.target_table = SalesOpportunity.__tablename__
+                r.target_id = opp.id
+                success += 1
+            elif r.entity == 'contract':
+                cust_name = str(mapped.get('customer_name') or '').strip()
+                cust = _find_customer_by_name(db, cust_name) if cust_name else None
+                if not cust:
+                    raise ValueError("客户不存在，请先导入客户")
+                sign_dt = _parse_import_dt(mapped.get('sign_date'))
+                start_dt = _parse_import_dt(mapped.get('start_date'))
+                end_dt = _parse_import_dt(mapped.get('end_date'))
+                raw_order_no = mapped.get('contract_no') or row.get('销售订单编号') or row.get('合同编号')
+                ct_payload = {
+                    'name': str(mapped.get('name') or '').strip() or None,
+                    'type': str(mapped.get('type') or '').strip()[:50] or '服务合同',
+                    'amount': _parse_import_amount(mapped.get('amount')),
+                    'sign_date': sign_dt.date() if sign_dt else None,
+                    'start_date': start_dt.date() if start_dt else None,
+                    'end_date': end_dt.date() if end_dt else None,
+                    'approval_status': _map_import_approval_status(mapped.get('approval_status')),
+                    'contract_no': raw_order_no,
+                }
+                contract = _create_contract_record(db, cust, ct_payload, me.id)
+                r.status = 'success'
+                r.target_table = Contract.__tablename__
+                r.target_id = contract.id
+                success += 1
             else:
                 raise ValueError(f"不支持的导入对象：{r.entity}")
             db.commit()
         except Exception as e:  # 单行失败不影响整批，原因入异常清单
             rid = r.id
             db.rollback()
+            err_msg = str(e.detail) if isinstance(e, HTTPException) and e.detail else str(e)
             r2 = db.query(ImportRaw).filter(ImportRaw.id == rid).first()
             if r2:
                 r2.status = 'failed'
-                r2.error = str(e)[:500]
+                r2.error = err_msg[:500]
                 r2.mapped_json = mapped
                 db.commit()
                 errors.append({"raw_id": rid, "row": row, "error": r2.error})
@@ -287,4 +683,7 @@ async def run_batch(batch_id: int, data: dict = Body(...), db: Session = Depends
         'IMPORT',
     )
     db.commit()
-    return ok({**_batch_dict(b), "errors": errors[:100], "error_count": len(errors)}, "导入执行完成")
+    return ok({
+        **_batch_dict(b), "errors": errors[:100], "error_count": len(errors),
+        "mapping": mapping,
+    }, "导入执行完成")

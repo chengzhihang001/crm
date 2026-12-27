@@ -125,10 +125,19 @@ class ContractBase(BaseModel):
     description: Optional[str] = Field(None, description="合同描述")
 
 
-class ContractCreate(ContractBase):
-    """创建合同"""
+class ContractCreate(BaseModel):
+    """创建合同（支持精简参数，日期与金额由后端按规则补齐默认值）"""
     customer_id: int = Field(..., description="客户ID")
     opportunity_id: Optional[int] = Field(None, description="销售机会ID")
+    name: Optional[str] = Field(None, description="合同名称")
+    type: str = Field("服务合同", description="合同类型")
+    amount: Decimal = Field(Decimal("0"), description="合同金额")
+    start_date: Optional[date] = Field(None, description="开始日期")
+    end_date: Optional[date] = Field(None, description="结束日期")
+    description: Optional[str] = Field(None, description="合同描述")
+    sign_date: Optional[date] = Field(None, description="签署日期")
+    status: Optional[str] = Field(None, description="状态")
+    approval_status: Optional[str] = Field(None, description="审批状态")
 
 
 class ContractUpdate(BaseModel):
@@ -141,6 +150,7 @@ class ContractUpdate(BaseModel):
     status: Optional[str] = Field(None, description="状态")
     sign_date: Optional[date] = Field(None, description="签署日期")
     description: Optional[str] = Field(None, description="合同描述")
+    approval_status: Optional[str] = Field(None, description="审批状态")
 
 
 class ContractResponse(ContractBase):

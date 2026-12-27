@@ -44,6 +44,10 @@
             <el-icon><UserFilled /></el-icon>
             <span>客户管理</span>
           </el-menu-item>
+          <el-menu-item v-if="can('customer:view')" index="/follow-tasks">
+            <el-icon><Calendar /></el-icon>
+            <span>跟进任务</span>
+          </el-menu-item>
           <el-menu-item v-if="can('customer:view')" index="/customer-pool">
             <el-icon><User /></el-icon>
             <span>客户公海池</span>
@@ -59,6 +63,10 @@
           <el-menu-item v-if="can('opportunity:view')" index="/opportunities">
             <el-icon><TrendCharts /></el-icon>
             <span>销售机会</span>
+          </el-menu-item>
+          <el-menu-item v-if="can('opportunity:view')" index="/contracts">
+            <el-icon><Tickets /></el-icon>
+            <span>合同订单</span>
           </el-menu-item>
           <el-menu-item v-if="can('payment:view')" index="/payments">
             <el-icon><Money /></el-icon>
@@ -203,7 +211,7 @@
 import { computed, ref, onMounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { Menu, UserFilled } from '@element-plus/icons-vue'
+import { Menu, UserFilled, Tickets, Calendar } from '@element-plus/icons-vue'
 import { useUserStore } from '@/stores/user'
 import { notifyApi } from '@/api/crud'
 import { changePassword } from '@/api/auth'

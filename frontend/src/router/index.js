@@ -58,6 +58,12 @@ const routes = [
         meta: { title: '客户公海池', perm: 'customer:view', icon: 'UserFilled' }
       },
       {
+        path: 'follow-tasks',
+        name: 'FollowTasks',
+        component: () => import('@/views/follows/FollowTaskCalendar.vue'),
+        meta: { title: '跟进任务', perm: 'customer:view', icon: 'Calendar' }
+      },
+      {
         path: 'pool-transfers',
         name: 'TransferList',
         component: () => import('@/views/customers/TransferList.vue'),
@@ -86,6 +92,12 @@ const routes = [
         name: 'OpportunityList',
         component: () => import('@/views/opportunities/OpportunityList.vue'),
         meta: { title: '销售机会', perm: 'opportunity:view', icon: 'TrendCharts' }
+      },
+      {
+        path: 'contracts',
+        name: 'ContractList',
+        component: () => import('@/views/contracts/ContractList.vue'),
+        meta: { title: '合同订单', perm: 'opportunity:view', icon: 'Tickets' }
       },
       {
         path: 'payments',

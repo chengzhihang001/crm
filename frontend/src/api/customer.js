@@ -94,3 +94,38 @@ export const exportCustomers = (params) => {
     responseType: 'blob'
   })
 }
+
+// 查询超期未跟进公海回收规则
+export const getPoolRecycleRule = () => {
+  return request({
+    url: '/pool/recycle-rule',
+    method: 'get'
+  })
+}
+
+// 保存超期未跟进公海回收规则
+export const savePoolRecycleRule = (days) => {
+  return request({
+    url: '/pool/recycle-rule',
+    method: 'put',
+    data: { days }
+  })
+}
+
+// 预览超期未跟进回收候选客户
+export const getPoolRecycleCandidates = (params) => {
+  return request({
+    url: '/pool/recycle-candidates',
+    method: 'get',
+    params
+  })
+}
+
+// 执行公海回收（传入明确勾选的客户 ID 列表）
+export const executePoolRecycle = (data) => {
+  return request({
+    url: '/pool/recycle-execute',
+    method: 'post',
+    data
+  })
+}

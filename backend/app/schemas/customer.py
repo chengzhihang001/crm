@@ -2,7 +2,7 @@
 客户相关Schema
 """
 from pydantic import BaseModel, Field, field_validator
-from typing import Optional, List
+from typing import Any, Dict, Optional, List
 from datetime import datetime
 
 # 客户标准状态（5 值）及中文名称
@@ -99,6 +99,7 @@ class CustomerBase(BaseModel):
 class CustomerCreate(CustomerBase):
     """创建客户"""
     tag_ids: Optional[List[int]] = Field(None, description="标签ID列表")
+    extra_json: Optional[Dict[str, Any]] = Field(None, description="扩展字段")
 
 
 class CustomerUpdate(BaseModel):
@@ -116,6 +117,7 @@ class CustomerUpdate(BaseModel):
     scale: Optional[str] = Field(None, description="企业规模")
     remark: Optional[str] = Field(None, description="备注")
     tag_ids: Optional[List[int]] = Field(None, description="标签ID列表")
+    extra_json: Optional[Dict[str, Any]] = Field(None, description="扩展字段")
 
     @field_validator("status")
     @classmethod

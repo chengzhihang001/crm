@@ -29,6 +29,16 @@
             />
           </el-select>
         </el-form-item>
+        <el-form-item label="业务标签">
+          <el-select v-model="searchForm.tag_id" placeholder="请选择" clearable>
+            <el-option
+              v-for="tag in tagOptions"
+              :key="tag.id"
+              :label="tag.name"
+              :value="tag.id"
+            />
+          </el-select>
+        </el-form-item>
         <el-form-item>
           <el-button type="primary" @click="handleSearch">
             <el-icon><Search /></el-icon>搜索
@@ -62,6 +72,19 @@
             </el-tag>
           </template>
         </el-table-column>
+        <el-table-column label="业务标签" min-width="120">
+          <template #default="{ row }">
+            <template v-if="row.tags && row.tags.length">
+              <el-tag
+                v-for="t in row.tags"
+                :key="t.id"
+                size="small"
+                style="margin: 2px 4px 2px 0"
+              >{{ t.name }}</el-tag>
+            </template>
+            <span v-else>-</span>
+          </template>
+        </el-table-column>
         <el-table-column prop="level" label="等级" width="66" align="center">
           <template #default="{ row }">
             <el-tag v-if="row.level" size="small" :type="getLevelType(row.level)">{{ row.level }}级</el-tag>
@@ -78,13 +101,21 @@
             {{ row.owner?.real_name || row.owner_name || '—' }}
           </template>
         </el-table-column>
+        <el-table-column prop="next_follow_at" label="下次跟进" width="110">
+          <template #default="{ row }">
+            <span :class="{ 'overdue-date': isNextFollowOverdue(row.next_follow_at) }">
+              {{ formatNextFollowDate(row.next_follow_at) }}
+            </span>
+          </template>
+        </el-table-column>
         <el-table-column prop="created_at" label="创建时间" width="150">
           <template #default="{ row }">
             {{ formatDate(row.created_at) }}
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="176" fixed="right">
+        <el-table-column label="操作" width="216" fixed="right">
           <template #default="{ row }">
+            <el-button type="success" link @click="handleFollow(row)">跟进</el-button>
             <el-button type="primary" link @click="handleEdit(row)">编辑</el-button>
             <el-button type="primary" link @click="handleView(row)">详情</el-button>
             <el-dropdown trigger="click" @command="(cmd) => handleCommand(cmd, row)">
@@ -145,6 +176,16 @@
             <el-option label="A级" value="A" />
             <el-option label="B级" value="B" />
             <el-option label="C级" value="C" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="业务标签">
+          <el-select v-model="formData.tag_ids" multiple filterable clearable placeholder="请选择业务标签" style="width: 100%">
+            <el-option
+              v-for="tag in tagOptions"
+              :key="tag.id"
+              :label="tag.name"
+              :value="tag.id"
+            />
           </el-select>
         </el-form-item>
         <el-form-item label="客户状态" prop="status">
@@ -209,6 +250,9 @@
         <el-button type="primary" @click="handleTransferSubmit" :loading="transferLoading">确定</el-button>
       </template>
     </el-dialog>
+
+    <!-- 快捷写跟进 -->
+    <QuickFollowDialog v-model="followVisible" :customer="followCustomer" @success="fetchData" />
   </div>
 </template>
 
@@ -216,8 +260,9 @@
 import { ref, reactive, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { getCustomerList, createCustomer, updateCustomer, deleteCustomer, transferCustomer, returnToPool, exportCustomers } from '@/api/customer'
+import { getCustomerList, createCustomer, updateCustomer, deleteCustomer, transferCustomer, returnToPool, exportCustomers, getCustomerTags } from '@/api/customer'
 import { downloadExcel } from '@/utils/download'
+import QuickFollowDialog from '@/components/QuickFollowDialog.vue'
 import { basedataApi } from '@/api/crud'
 import {
   CUSTOMER_STATUS_OPTIONS,
@@ -233,7 +278,8 @@ const searchForm = reactive({
   keyword: '',
   type: '',
   level: '',
-  status: ''
+  status: '',
+  tag_id: ''
 })
 
 // 表格数据
@@ -262,7 +308,8 @@ const formData = reactive({
   industry: '',
   scale: '',
   address: '',
-  remark: ''
+  remark: '',
+  tag_ids: []
 })
 const formRules = {
   name: [{ required: true, message: '请输入客户名称', trigger: 'blur' }],
@@ -282,6 +329,11 @@ const transferData = reactive({
 const transferLoading = ref(false)
 const userList = ref([])
 
+// 业务标签选项与快捷跟进弹窗
+const tagOptions = ref([])
+const followVisible = ref(false)
+const followCustomer = ref({ id: null, name: '' })
+
 // 获取客户列表
 const fetchData = async () => {
   loading.value = true
@@ -294,6 +346,7 @@ const fetchData = async () => {
     if (searchForm.type) params.type = searchForm.type
     if (searchForm.level) params.level = searchForm.level
     if (searchForm.status) params.status = searchForm.status
+    if (searchForm.tag_id) params.tag_id = searchForm.tag_id
     const res = await getCustomerList(params)
     tableData.value = res.items || []
     pagination.total = res.total || 0
@@ -314,6 +367,24 @@ const fetchUserList = async () => {
   }
 }
 
+// 获取业务标签列表
+const fetchTagOptions = async () => {
+  try {
+    const res = await getCustomerTags()
+    if (Array.isArray(res)) {
+      tagOptions.value = res
+    } else if (Array.isArray(res?.items)) {
+      tagOptions.value = res.items
+    } else if (Array.isArray(res?.data)) {
+      tagOptions.value = res.data
+    } else {
+      tagOptions.value = []
+    }
+  } catch (error) {
+    console.error(error)
+  }
+}
+
 const handleSearch = () => {
   pagination.page = 1
   fetchData()
@@ -329,7 +400,7 @@ const handleReset = () => {
 const handleAdd = () => {
   dialogTitle.value = '新增客户'
   Object.keys(formData).forEach(key => {
-    formData[key] = key === 'type' ? 'enterprise' : key === 'level' ? 'C' : key === 'status' ? 'lead' : ''
+    formData[key] = key === 'tag_ids' ? [] : key === 'type' ? 'enterprise' : key === 'level' ? 'C' : key === 'status' ? 'lead' : ''
   })
   formData.id = null
   dialogVisible.value = true
@@ -342,11 +413,17 @@ const handleEdit = (row) => {
   })
   formData.id = row.id
   formData.status = normalizeCustomerStatus(row.status)
+  formData.tag_ids = Array.isArray(row.tags) ? row.tags.map(t => t.id) : []
   dialogVisible.value = true
 }
 
 const handleView = (row) => {
   router.push(`/customers/${row.id}`)
+}
+
+const handleFollow = (row) => {
+  followCustomer.value = { id: row.id, name: row.name }
+  followVisible.value = true
 }
 
 const handleSubmit = async () => {
@@ -470,8 +547,25 @@ const formatDate = (date) => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
+// 下次跟进日期仅展示 YYYY-MM-DD，早于今天则标橙提示逾期
+const formatNextFollowDate = (val) => {
+  if (!val) return '-'
+  return String(val).slice(0, 10) || '-'
+}
+
+const isNextFollowOverdue = (val) => {
+  if (!val) return false
+  const dateStr = String(val).slice(0, 10)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return false
+  const now = new Date()
+  const pad = (n) => String(n).padStart(2, '0')
+  const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+  return dateStr < today
+}
+
 onMounted(() => {
   fetchData()
+  fetchTagOptions()
 })
 </script>
 
@@ -493,5 +587,10 @@ onMounted(() => {
   margin-top: 16px;
   display: flex;
   justify-content: flex-end;
+}
+
+.overdue-date {
+  color: #e6a23c;
+  font-size: 12px;
 }
 </style>
