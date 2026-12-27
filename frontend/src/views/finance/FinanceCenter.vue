@@ -21,7 +21,7 @@
             <el-table-column label="费用" width="120"><template #default="{ row }">{{ money(row.expenses) }}</template></el-table-column>
             <el-table-column label="毛利" width="130">
               <template #default="{ row }">
-                <b :style="{ color: row.gross_profit >= 0 ? '#1f7a58' : '#f56c6c' }">{{ money(row.gross_profit) }}</b>
+                <b :style="{ color: row.gross_profit >= 0 ? '#1f7a58' : '#d6362b' }">{{ money(row.gross_profit) }}</b>
               </template>
             </el-table-column>
             <el-table-column label="操作" width="90">
@@ -194,11 +194,11 @@ onMounted(async () => {
 .finance-page { display: flex; flex-direction: column; gap: 8px; }
 .kpi-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
 .kpi-card { text-align: center; }
-.kpi-label { font-size: 13px; color: #909399; margin-bottom: 8px; }
-.kpi-num { font-size: 24px; font-weight: 700; color: #303133; }
+.kpi-label { font-size: 13px; color: #6b7368; margin-bottom: 8px; }
+.kpi-num { font-size: 24px; font-weight: 700; color: #1d2129; }
 .kpi-num.ok { color: #1f7a58; }
 .kpi-num.warn { color: #b45309; }
-.kpi-num.bad { color: #f56c6c; }
+.kpi-num.bad { color: #d6362b; }
 .card-head { display: flex; justify-content: space-between; align-items: center; }
 @media (max-width: 900px) { .kpi-row { grid-template-columns: repeat(2, 1fr); } }
 </style>

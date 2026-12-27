@@ -731,10 +731,10 @@ watch(showFunnel, (val) => {
 
 .advance-current {
   font-size: 13px;
-  color: #606266;
+  color: #47524a;
   margin-bottom: 14px;
   padding: 8px 12px;
-  background: #f5f7fa;
+  background: #f5f7f4;
   border-radius: 4px;
 }
 
@@ -748,7 +748,7 @@ watch(showFunnel, (val) => {
 .lost-reason {
   margin-top: 4px;
   font-size: 12px;
-  color: #909399;
+  color: #6b7368;
   max-width: 108px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -757,7 +757,7 @@ watch(showFunnel, (val) => {
 
 .lost-label {
   font-size: 13px;
-  color: #606266;
+  color: #47524a;
   margin-bottom: 10px;
 }
 
@@ -769,6 +769,6 @@ watch(showFunnel, (val) => {
 
 .lost-preset-group :deep(.el-radio-button__inner) {
   border-radius: 4px;
-  border-left: 1px solid #dcdfe6;
+  border-left: 1px solid #cfd6ca;
 }
 </style>

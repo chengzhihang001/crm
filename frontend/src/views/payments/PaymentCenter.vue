@@ -48,7 +48,7 @@
             </el-table-column>
             <el-table-column label="金额" width="130">
               <template #default="{ row }">
-                <b :style="{ color: row.amount < 0 ? '#f56c6c' : '#1f7a58' }">{{ money(row.amount) }}</b>
+                <b :style="{ color: row.amount < 0 ? '#d6362b' : '#1f7a58' }">{{ money(row.amount) }}</b>
                 <el-tag v-if="row.payment_kind === 'refund'" size="small" type="danger" style="margin-left: 4px">退款</el-tag>
               </template>
             </el-table-column>
@@ -542,15 +542,15 @@ onMounted(async () => {
 .payment-center { display: flex; flex-direction: column; gap: 12px; }
 .stat-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
 .stat-card { text-align: center; }
-.stat-label { font-size: 13px; color: #909399; margin-bottom: 6px; }
-.stat-num { font-size: 24px; font-weight: 700; color: #303133; }
+.stat-label { font-size: 13px; color: #6b7368; margin-bottom: 6px; }
+.stat-num { font-size: 24px; font-weight: 700; color: #1d2129; }
 .stat-num.ok { color: #1f7a58; }
 .stat-num.warn { color: #b45309; }
 .toolbar-card :deep(.el-card__body) { padding: 12px 16px; }
 .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
 .toolbar-left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .pager { display: flex; justify-content: flex-end; margin-top: 12px; }
-.muted { color: #909399; font-size: 12px; }
+.muted { color: #6b7368; font-size: 12px; }
 .alloc-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
 @media (max-width: 900px) { .stat-row { grid-template-columns: 1fr; } }
 </style>

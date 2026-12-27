@@ -274,12 +274,12 @@ onMounted(async () => {
 .notif-item { padding: 10px 6px; border-bottom: 1px solid #f0f0f0; }
 .notif-item.unread { background: #fffdf5; }
 .notif-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; font-size: 13px; }
-.notif-content { font-size: 13px; color: #606266; line-height: 1.6; padding-left: 4px; }
-.muted { color: #909399; font-size: 12px; }
+.notif-content { font-size: 13px; color: #47524a; line-height: 1.6; padding-left: 4px; }
+.muted { color: #6b7368; font-size: 12px; }
 .spacer { flex: 1; }
 .comment-item { padding: 12px 6px; border-bottom: 1px solid #f0f0f0; }
 .comment-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }
-.comment-content { font-size: 13px; line-height: 1.7; color: #303133; display: flex; flex-direction: column; gap: 4px; }
+.comment-content { font-size: 13px; line-height: 1.7; color: #1d2129; display: flex; flex-direction: column; gap: 4px; }
 .target-box, .reply-box { background: #f7f8fa; border-radius: 6px; padding: 6px 8px; }
-.reply-box { background: #f0f9eb; }
+.reply-box { background: #eaf4ef; }
 </style>

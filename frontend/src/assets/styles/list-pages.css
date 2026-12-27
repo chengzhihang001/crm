@@ -1,6 +1,6 @@
 /**
  * 列表页面通用样式（全局生效，不使用 :deep 伪类）
- * 统一列表页卡片、筛选表单标签宽度与对齐、表格行内按钮样式
+ * 统一列表页卡片、筛选表单标签宽度与对齐、表格行内按钮样式，视觉与工作台保持一致
  */
 
 /* 页面容器 */
@@ -13,27 +13,27 @@
 }
 
 .page-header-title {
-  font-size: 20px;
+  font-size: 18px;
   font-weight: 600;
-  color: #303133;
+  color: var(--text-primary);
   margin: 0;
 }
 
-/* 筛选区域与表格卡片 */
+/* 筛选区域与表格卡片：10px 圆角 + 细边框 + 轻微阴影 */
 .search-card,
 .filter-card,
 .table-card {
-  border: 1px solid #e4e7ed;
-  box-shadow: none;
-  border-radius: 4px;
+  border: 1px solid var(--border-color);
+  box-shadow: var(--shadow-sm);
+  border-radius: var(--radius-lg);
   margin-bottom: 16px;
 }
 
 .filter-card .el-card__header,
 .table-card .el-card__header {
-  background: #fafbfc;
-  border-bottom: 1px solid #e4e7ed;
-  padding: 12px 16px;
+  background: #fafcf9;
+  border-bottom: 1px solid var(--border-color);
+  padding: 12px 18px;
 }
 
 .filter-header,
@@ -41,6 +41,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
 }
 
 .filter-header-title,
@@ -48,21 +50,34 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 15px;
+  font-size: 14.5px;
   font-weight: 600;
-  color: #303133;
+  color: var(--text-primary);
+}
+
+/* 标题前的绿色竖条，与工作台面板标题一致 */
+.filter-header-title::before,
+.table-header-title::before {
+  content: "";
+  width: 3px;
+  height: 15px;
+  border-radius: 2px;
+  background: var(--primary-color);
+  flex: 0 0 3px;
 }
 
 .filter-header-icon,
 .table-header-icon {
   font-size: 16px;
-  color: #1f7a58;
+  color: var(--primary-color);
 }
 
 .filter-header-actions,
 .filter-buttons {
   display: flex;
   gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
 }
 
 /* 卡片头部操作按钮间距统一 */
@@ -89,8 +104,8 @@
   min-width: 84px;
   text-align: right;
   justify-content: flex-end;
-  color: #303133;
-  font-weight: 400;
+  color: var(--text-regular);
+  font-weight: 500;
 }
 
 .search-card .el-form--inline .el-form-item__content > .el-input,
@@ -109,6 +124,8 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
   margin-bottom: 12px;
 }
 
@@ -117,6 +134,7 @@
   display: flex;
   gap: 8px;
   align-items: center;
+  flex-wrap: wrap;
 }
 
 .table-actions {
@@ -129,23 +147,23 @@
 .table-action-button {
   padding: 2px 6px;
   font-size: 13px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   border: none;
   background: transparent;
-  color: #1f7a58;
+  color: var(--primary-color);
   cursor: pointer;
 }
 
 .table-action-button:hover {
-  background: #eaf4ef;
+  background: var(--primary-color-light);
 }
 
 .table-action-button--delete {
-  color: #d6362b;
+  color: var(--danger-color);
 }
 
 .table-action-button--delete:hover {
-  background: #fef0f0;
+  background: #fdeceb;
 }
 
 /* 分页器 */
@@ -159,6 +177,7 @@
 .empty-state {
   padding: 40px 20px;
   text-align: center;
+  color: var(--text-muted);
 }
 
 .dialog-footer {

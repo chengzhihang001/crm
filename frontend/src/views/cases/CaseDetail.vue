@@ -236,10 +236,10 @@ onMounted(load)
 <style scoped>
 .case-detail { display: flex; flex-direction: column; gap: 10px; }
 .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
-.title { font-size: 18px; font-weight: 600; color: #303133; }
-.sub { font-size: 13px; color: #909399; margin-top: 4px; }
+.title { font-size: 18px; font-weight: 600; color: #1d2129; }
+.sub { font-size: 13px; color: #6b7368; margin-top: 4px; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; }
-.muted { color: #909399; font-size: 12px; }
+.muted { color: #6b7368; font-size: 12px; }
 .toolbar { margin-bottom: 10px; }
 .sec-title { font-size: 13px; font-weight: 600; margin-bottom: 8px; }
 .note-add { display: flex; gap: 8px; align-items: flex-end; margin-bottom: 14px; }

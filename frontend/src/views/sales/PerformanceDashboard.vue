@@ -4,7 +4,7 @@
     <el-row :gutter="20" class="statistics-row">
       <el-col :span="6">
         <el-card class="stat-card">
-          <div class="stat-icon" style="background: #409EFF;">
+          <div class="stat-icon" style="background: #1f7a58;">
             <el-icon><TrendCharts /></el-icon>
           </div>
           <div class="stat-info">
@@ -15,7 +15,7 @@
       </el-col>
       <el-col :span="6">
         <el-card class="stat-card">
-          <div class="stat-icon" style="background: #67C23A;">
+          <div class="stat-icon" style="background: #15803d;">
             <el-icon><CircleCheck /></el-icon>
           </div>
           <div class="stat-info">
@@ -26,7 +26,7 @@
       </el-col>
       <el-col :span="6">
         <el-card class="stat-card">
-          <div class="stat-icon" style="background: #E6A23C;">
+          <div class="stat-icon" style="background: #b45309;">
             <el-icon><Document /></el-icon>
           </div>
           <div class="stat-info">
@@ -37,7 +37,7 @@
       </el-col>
       <el-col :span="6">
         <el-card class="stat-card">
-          <div class="stat-icon" style="background: #F56C6C;">
+          <div class="stat-icon" style="background: #d6362b;">
             <el-icon><Trophy /></el-icon>
           </div>
           <div class="stat-info">
@@ -327,7 +327,7 @@ const initRankingChart = (data) => {
     series: [{
       type: 'bar',
       data: top10.map(item => item.won_amount).reverse(),
-      itemStyle: { color: '#409EFF' },
+      itemStyle: { color: '#1f7a58' },
       label: { show: true, position: 'right', formatter: (params) => '¥' + (params.value / 10000).toFixed(1) + '万' }
     }]
   })
@@ -356,7 +356,7 @@ const initTrendChart = (data) => {
         type: 'line',
         data: data.map(item => item.won_amount),
         smooth: true,
-        itemStyle: { color: '#409EFF' },
+        itemStyle: { color: '#1f7a58' },
         areaStyle: { color: 'rgba(64, 158, 255, 0.1)' }
       },
       {
@@ -364,7 +364,7 @@ const initTrendChart = (data) => {
         type: 'bar',
         yAxisIndex: 1,
         data: data.map(item => item.won_count),
-        itemStyle: { color: '#67C23A' }
+        itemStyle: { color: '#15803d' }
       }
     ]
   })
@@ -519,13 +519,13 @@ onUnmounted(() => {
 .stat-value {
   font-size: 24px;
   font-weight: bold;
-  color: #303133;
+  color: #1d2129;
   margin-bottom: 5px;
 }
 
 .stat-label {
   font-size: 14px;
-  color: #909399;
+  color: #6b7368;
 }
 
 .chart-row {

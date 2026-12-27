@@ -643,15 +643,15 @@ onMounted(async () => {
 .toolbar-card :deep(.el-card__body) { padding: 12px 16px; }
 .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
 .toolbar-left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.muted { color: #909399; font-size: 12px; }
+.muted { color: #6b7368; font-size: 12px; }
 
 /* 门户面板（内联渲染用非 scoped 选择器） */
 :deep(.portal-panel) { display: flex; flex-direction: column; }
 :deep(.portal-head) { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; font-size: 16px; }
 :deep(.portal-kpis) { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
-:deep(.pk) { background: #f5f7fa; border: 1px solid #e4e7ed; border-radius: 4px; padding: 12px; text-align: center; }
-:deep(.pk-label) { font-size: 12px; color: #606266; margin-bottom: 6px; }
-:deep(.pk-num) { font-size: 20px; font-weight: 600; color: #303133; }
+:deep(.pk) { background: #f5f7f4; border: 1px solid #e4e8e0; border-radius: 4px; padding: 12px; text-align: center; }
+:deep(.pk-label) { font-size: 12px; color: #47524a; margin-bottom: 6px; }
+:deep(.pk-num) { font-size: 20px; font-weight: 600; color: #1d2129; }
 :deep(.pk-num.ok) { color: #1f7a58; }
 :deep(.sec) { font-size: 14px; font-weight: 600; margin-bottom: 10px; }
 </style>

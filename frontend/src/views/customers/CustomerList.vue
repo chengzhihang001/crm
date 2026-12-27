@@ -590,7 +590,7 @@ onMounted(() => {
 }
 
 .overdue-date {
-  color: #e6a23c;
+  color: #b45309;
   font-size: 12px;
 }
 </style>

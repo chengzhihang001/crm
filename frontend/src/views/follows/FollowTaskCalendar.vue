@@ -124,30 +124,30 @@
         </template>
 
         <el-table :data="tableData" v-loading="loading" stripe>
-          <el-table-column prop="customer_name" label="客户名称" min-width="150" show-overflow-tooltip>
+          <el-table-column prop="customer_name" label="客户名称" min-width="140" show-overflow-tooltip>
             <template #default="{ row }">
               <el-link type="primary" underline="never" @click="goCustomer(row.customer_id)">
                 {{ row.customer_name || '-' }}
               </el-link>
             </template>
           </el-table-column>
-          <el-table-column prop="remind_at" label="计划跟进时间" width="155">
+          <el-table-column prop="remind_at" label="计划跟进时间" width="148">
             <template #default="{ row }">{{ shortDateTime(row.remind_at) }}</template>
           </el-table-column>
-          <el-table-column prop="content" label="跟进事项" min-width="180" show-overflow-tooltip>
+          <el-table-column prop="content" label="跟进事项" min-width="150" show-overflow-tooltip>
             <template #default="{ row }">{{ row.content || row.title }}</template>
           </el-table-column>
-          <el-table-column prop="owner_name" label="负责人" width="95">
+          <el-table-column prop="owner_name" label="负责人" width="80">
             <template #default="{ row }">{{ row.owner_name || '-' }}</template>
           </el-table-column>
-          <el-table-column label="状态" width="100" align="center">
+          <el-table-column label="状态" width="86" align="center">
             <template #default="{ row }">
               <el-tag size="small" :type="statusTagType(row.display_status)">
                 {{ statusTagText(row.display_status) }}
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="210" fixed="right">
+          <el-table-column label="操作" width="205" fixed="right">
             <template #default="{ row }">
               <template v-if="row.status === 'pending'">
                 <el-button type="primary" link size="small" @click="openQuickFollow(row)">写跟进</el-button>
@@ -560,7 +560,7 @@ onMounted(() => {
 
 .stat-card {
   cursor: pointer;
-  border: 1px solid #e4e7ed;
+  border: 1px solid #e4e8e0;
   transition: border-color 0.2s;
 }
 
@@ -571,7 +571,7 @@ onMounted(() => {
 
 .stat-label {
   font-size: 13px;
-  color: #606266;
+  color: #47524a;
 }
 
 .stat-value {
@@ -582,12 +582,12 @@ onMounted(() => {
 
 .today-color { color: #1f7a58; }
 .overdue-color { color: #c45656; }
-.week-color { color: #409eff; }
-.rate-color { color: #303133; }
+.week-color { color: #1f7a58; }
+.rate-color { color: #1d2129; }
 
 .stat-foot {
   font-size: 12px;
-  color: #909399;
+  color: #6b7368;
   margin-top: 4px;
 }
 
@@ -612,7 +612,7 @@ onMounted(() => {
 
 .main-grid {
   display: grid;
-  grid-template-columns: 390px minmax(0, 1fr);
+  grid-template-columns: 352px minmax(0, 1fr);
   gap: 16px;
   align-items: start;
 }
@@ -630,7 +630,7 @@ onMounted(() => {
 
 .cal-hint {
   font-size: 12px;
-  color: #909399;
+  color: #6b7368;
 }
 
 .cal-weekdays {
@@ -638,7 +638,7 @@ onMounted(() => {
   grid-template-columns: repeat(7, 1fr);
   text-align: center;
   font-size: 12px;
-  color: #909399;
+  color: #6b7368;
   margin-bottom: 6px;
 }
 
@@ -654,7 +654,7 @@ onMounted(() => {
   border: 1px solid transparent;
   padding: 3px 4px;
   cursor: pointer;
-  background: #fafbfc;
+  background: #fafcf9;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -686,7 +686,7 @@ onMounted(() => {
 .cal-day {
   font-size: 13px;
   font-weight: 600;
-  color: #303133;
+  color: #1d2129;
 }
 
 .cal-badges {
@@ -716,8 +716,8 @@ onMounted(() => {
 }
 
 .dot-done {
-  background: #f0f2f5;
-  color: #909399;
+  background: #f1f3ef;
+  color: #6b7368;
 }
 
 .cal-legend {
@@ -725,7 +725,7 @@ onMounted(() => {
   gap: 16px;
   margin-top: 12px;
   font-size: 12px;
-  color: #606266;
+  color: #47524a;
   justify-content: center;
 }
 
@@ -737,9 +737,9 @@ onMounted(() => {
   margin-right: 4px;
 }
 
-.bg-overdue { background: #f56c6c; }
+.bg-overdue { background: #d6362b; }
 .bg-pending { background: #1f7a58; }
-.bg-done { background: #c0c4cc; }
+.bg-done { background: #aeb8aa; }
 
 .list-header {
   display: flex;
@@ -749,17 +749,17 @@ onMounted(() => {
 
 .list-title {
   font-weight: 600;
-  color: #303133;
+  color: #1d2129;
 }
 
 .list-count {
   font-size: 12px;
-  color: #909399;
+  color: #6b7368;
 }
 
 .done-time-text {
   font-size: 12px;
-  color: #909399;
+  color: #6b7368;
 }
 
 .pagination-wrap {

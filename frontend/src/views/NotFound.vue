@@ -17,13 +17,13 @@
 
 .not-found h1 {
   font-size: 100px;
-  color: #409EFF;
+  color: #1f7a58;
   margin-bottom: 20px;
 }
 
 .not-found p {
   font-size: 20px;
-  color: #606266;
+  color: #47524a;
   margin-bottom: 30px;
 }
 </style>

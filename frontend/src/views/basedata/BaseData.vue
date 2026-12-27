@@ -281,5 +281,5 @@ defineOptions({ name: 'BaseData' })
 
 <style scoped>
 .basedata-page { display: flex; flex-direction: column; gap: 12px; }
-.rule-key { font-size: 12px; color: #909399; margin-left: 12px; }
+.rule-key { font-size: 12px; color: #6b7368; margin-left: 12px; }
 </style>

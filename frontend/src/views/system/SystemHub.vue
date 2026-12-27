@@ -56,7 +56,7 @@ watch(visibleTabs, (list) => {
 }
 
 .hub-card {
-  border: 1px solid #e4e7ed;
+  border: 1px solid #e4e8e0;
   border-radius: 4px;
   box-shadow: none;
 }

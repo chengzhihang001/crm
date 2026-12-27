@@ -91,7 +91,7 @@
             <el-col :span="6"><div class="kpi"><div class="kpi-num">{{ money(profit.received) }}</div><div class="muted">实收（核销+直接收款）</div></div></el-col>
             <el-col :span="6"><div class="kpi"><div class="kpi-num">{{ money(profit.payouts) }}</div><div class="muted">对外付款</div></div></el-col>
             <el-col :span="6"><div class="kpi"><div class="kpi-num">{{ money(profit.expenses) }}</div><div class="muted">费用（代垫/报销/成本）</div></div></el-col>
-            <el-col :span="6"><div class="kpi"><div class="kpi-num" :style="{ color: profit.gross_profit >= 0 ? '#1f7a58' : '#f56c6c' }">{{ money(profit.gross_profit) }}</div><div class="muted">服务单毛利</div></div></el-col>
+            <el-col :span="6"><div class="kpi"><div class="kpi-num" :style="{ color: profit.gross_profit >= 0 ? '#1f7a58' : '#d6362b' }">{{ money(profit.gross_profit) }}</div><div class="muted">服务单毛利</div></div></el-col>
           </el-row>
           <h4 style="margin-top: 20px">付款明细</h4>
           <el-table :data="profit.payout_items" border stripe size="small">
@@ -316,17 +316,17 @@ onMounted(async () => {
 .service-detail { display: flex; flex-direction: column; gap: 12px; }
 .head { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .title { font-size: 20px; font-weight: 600; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.sub { color: #909399; font-size: 13px; margin-top: 8px; }
+.sub { color: #6b7368; font-size: 13px; margin-top: 8px; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; }
-.muted { color: #909399; font-size: 12px; margin-left: 6px; }
-.stage-block { border: 1px solid #ebeef5; border-radius: 8px; padding: 14px; margin-bottom: 12px; }
+.muted { color: #6b7368; font-size: 12px; margin-left: 6px; }
+.stage-block { border: 1px solid #eef1ec; border-radius: 8px; padding: 14px; margin-bottom: 12px; }
 .stage-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
 .stage-actions { display: flex; gap: 6px; }
-.children { margin-top: 10px; border-top: 1px dashed #e4e7ed; padding-top: 8px; }
+.children { margin-top: 10px; border-top: 1px dashed #e4e8e0; padding-top: 8px; }
 .child-row { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
 .spacer { flex: 1; }
 .toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
 .kpi { background: #f7f9f8; border-radius: 10px; padding: 16px; text-align: center; }
 .kpi-num { font-size: 22px; font-weight: 700; color: #1f7a58; }
-.warn { background: #fdf6ec; color: #e6a23c; padding: 8px 12px; border-radius: 6px; font-size: 13px; margin-bottom: 6px; }
+.warn { background: #fef3c7; color: #b45309; padding: 8px 12px; border-radius: 6px; font-size: 13px; margin-bottom: 6px; }
 </style>

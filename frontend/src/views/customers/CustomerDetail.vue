@@ -190,7 +190,7 @@
             <el-table-column prop="payment_date" label="日期" width="120" />
             <el-table-column label="金额" width="130">
               <template #default="{ row }">
-                <span :style="{ color: row.amount < 0 ? '#f56c6c' : '#67c23a' }">{{ money(row.amount) }}</span>
+                <span :style="{ color: row.amount < 0 ? '#d6362b' : '#15803d' }">{{ money(row.amount) }}</span>
               </template>
             </el-table-column>
             <el-table-column prop="payment_kind" label="种类" width="90">
@@ -684,7 +684,7 @@ onMounted(async () => {
 .customer-detail { display: flex; flex-direction: column; gap: 12px; }
 .header-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
 .cust-name { font-size: 20px; font-weight: 600; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.cust-sub { color: #909399; font-size: 13px; margin-top: 8px; }
+.cust-sub { color: #6b7368; font-size: 13px; margin-top: 8px; }
 .header-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .toolbar { display: flex; gap: 8px; margin-bottom: 12px; align-items: center; }
 .follow-item { background: #f7f9f8; border-radius: 8px; padding: 12px 14px; }
@@ -692,15 +692,15 @@ onMounted(async () => {
 .follow-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }
 .follow-content { line-height: 1.7; margin-bottom: 4px; white-space: pre-wrap; }
 .spacer { flex: 1; }
-.muted { color: #909399; font-size: 13px; }
+.muted { color: #6b7368; font-size: 13px; }
 .comment-item { padding: 10px 12px; background: #f7f9f8; border-radius: 8px; margin-bottom: 8px; line-height: 1.6; }
 .reply { margin-top: 6px; color: #1f7a58; background: #eaf5ef; padding: 6px 10px; border-radius: 6px; }
-.link { color: #409eff; margin-right: 10px; }
+.link { color: #1f7a58; margin-right: 10px; }
 .invoice-card :deep(.el-card__body) { padding: 0 20px; }
 .invoice-card :deep(.el-collapse) { border-top: none; border-bottom: none; }
 .invoice-card :deep(.el-collapse-item__wrap) { border-bottom: none; }
 .invoice-collapse-title { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
-.invoice-title { font-size: 15px; font-weight: 600; color: #303133; }
-.invoice-tip { font-size: 12px; color: #909399; }
+.invoice-title { font-size: 15px; font-weight: 600; color: #1d2129; }
+.invoice-tip { font-size: 12px; color: #6b7368; }
 .invoice-form { padding-top: 12px; }
 </style>

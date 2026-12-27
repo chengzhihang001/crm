@@ -188,7 +188,7 @@ const handleLogin = async () => {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #f0f2f5;
+  background: #f1f3ef;
   position: relative;
   overflow: hidden;
 }
@@ -202,9 +202,9 @@ const handleLogin = async () => {
   width: 860px;
   max-width: 92vw;
   background: #ffffff;
-  border: 1px solid #e4e7ed;
-  border-radius: 4px;
-  box-shadow: none;
+  border: 1px solid #e4e8e0;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-md);
   overflow: hidden;
   position: relative;
   z-index: 1;
@@ -212,7 +212,7 @@ const handleLogin = async () => {
 
 .login-left {
   flex: 1;
-  background: #1f7a58;
+  background: linear-gradient(160deg, #163024 0%, #1e4535 55%, #1f7a58 100%);
   padding: 48px 40px;
   display: flex;
   flex-direction: column;
@@ -319,7 +319,7 @@ const handleLogin = async () => {
 .login-title {
   font-size: 22px;
   font-weight: 600;
-  color: #303133;
+  color: #1d2129;
   margin: 0;
 }
 
@@ -338,7 +338,7 @@ const handleLogin = async () => {
   position: absolute;
   left: 12px;
   font-size: 16px;
-  color: #909399;
+  color: #6b7368;
   z-index: 1;
   pointer-events: none;
 }
@@ -349,7 +349,7 @@ const handleLogin = async () => {
 
 .login-input :deep(.el-input__wrapper) {
   border-radius: 4px;
-  box-shadow: 0 0 0 1px #dcdfe6 inset;
+  box-shadow: 0 0 0 1px #cfd6ca inset;
   padding: 4px 12px 4px 36px;
   background: #ffffff;
 }
@@ -361,7 +361,7 @@ const handleLogin = async () => {
 .login-input :deep(.el-input__inner) {
   height: 32px;
   font-size: 14px;
-  color: #303133;
+  color: #1d2129;
 }
 
 .form-options {

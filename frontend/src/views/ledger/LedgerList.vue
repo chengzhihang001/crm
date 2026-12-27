@@ -713,7 +713,7 @@ onMounted(fetchList)
 }
 
 .view-tab:hover {
-  background: #f5f7fa;
+  background: #f5f7f4;
   color: var(--text-primary);
 }
 
@@ -729,7 +729,7 @@ onMounted(fetchList)
   line-height: 18px;
   padding: 0 6px;
   border-radius: 4px;
-  background: #f0f2f5;
+  background: #f1f3ef;
   color: var(--text-secondary);
 }
 
@@ -822,7 +822,7 @@ onMounted(fetchList)
 /* 固定列沿用表头与斑马纹背景，避免固定列底色与整行不一致 */
 .ledger-table :deep(th.el-table-fixed-column--left),
 .ledger-table :deep(th.el-table-fixed-column--right) {
-  background-color: #f5f7fa;
+  background-color: #f5f7f4;
 }
 
 .ledger-table :deep(td.el-table-fixed-column--left),

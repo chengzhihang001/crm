@@ -4,7 +4,7 @@
     <el-row :gutter="20" class="statistics-row">
       <el-col :span="6">
         <el-card class="stat-card">
-          <div class="stat-icon" style="background: #409EFF;">
+          <div class="stat-icon" style="background: #1f7a58;">
             <el-icon><Document /></el-icon>
           </div>
           <div class="stat-info">
@@ -15,7 +15,7 @@
       </el-col>
       <el-col :span="6">
         <el-card class="stat-card">
-          <div class="stat-icon" style="background: #67C23A;">
+          <div class="stat-icon" style="background: #15803d;">
             <el-icon><Calendar /></el-icon>
           </div>
           <div class="stat-info">
@@ -26,7 +26,7 @@
       </el-col>
       <el-col :span="6">
         <el-card class="stat-card">
-          <div class="stat-icon" style="background: #E6A23C;">
+          <div class="stat-icon" style="background: #b45309;">
             <el-icon><User /></el-icon>
           </div>
           <div class="stat-info">
@@ -37,7 +37,7 @@
       </el-col>
       <el-col :span="6">
         <el-card class="stat-card">
-          <div class="stat-icon" style="background: #F56C6C;">
+          <div class="stat-icon" style="background: #d6362b;">
             <el-icon><Warning /></el-icon>
           </div>
           <div class="stat-info">
@@ -197,7 +197,7 @@
           <pre class="json-pre">{{ formatJson(currentLog.request_params) }}</pre>
         </el-descriptions-item>
         <el-descriptions-item label="错误信息" :span="2" v-if="currentLog.error_message">
-          <div style="color: #F56C6C;">{{ currentLog.error_message }}</div>
+          <div style="color: #d6362b;">{{ currentLog.error_message }}</div>
         </el-descriptions-item>
       </el-descriptions>
     </el-dialog>
@@ -209,7 +209,7 @@
           <el-input-number v-model="cleanupDays" :min="7" :max="365" style="width: 100%" />
         </el-form-item>
         <el-form-item>
-          <div style="color: #909399; font-size: 12px;">
+          <div style="color: #6b7368; font-size: 12px;">
             将删除 {{ cleanupDays }} 天之前的操作日志
           </div>
         </el-form-item>
@@ -451,13 +451,13 @@ onMounted(() => {
 .stat-value {
   font-size: 24px;
   font-weight: bold;
-  color: #303133;
+  color: #1d2129;
   margin-bottom: 5px;
 }
 
 .stat-label {
   font-size: 14px;
-  color: #909399;
+  color: #6b7368;
 }
 
 .search-card {
@@ -479,7 +479,7 @@ onMounted(() => {
 }
 
 .json-pre {
-  background: #f5f7fa;
+  background: #f5f7f4;
   padding: 10px;
   border-radius: 4px;
   max-height: 200px;

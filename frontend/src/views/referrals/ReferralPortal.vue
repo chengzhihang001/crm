@@ -89,14 +89,14 @@ onMounted(load)
 .portal-page { display: flex; flex-direction: column; gap: 4px; }
 .portal-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
 .portal-top h2 { margin: 0 0 4px; font-size: 20px; }
-.sub { margin: 0; color: #909399; font-size: 13px; }
+.sub { margin: 0; color: #6b7368; font-size: 13px; }
 .head { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; font-size: 16px; }
 .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
 .pk { background: #f7f8fa; border-radius: 8px; padding: 14px; text-align: center; }
-.pk-label { font-size: 12px; color: #909399; margin-bottom: 6px; }
-.pk-num { font-size: 22px; font-weight: 700; color: #303133; }
+.pk-label { font-size: 12px; color: #6b7368; margin-bottom: 6px; }
+.pk-num { font-size: 22px; font-weight: 700; color: #1d2129; }
 .pk-num.ok { color: #1f7a58; }
 .pk-num.warn { color: #b45309; }
-.muted { color: #909399; font-size: 12px; }
+.muted { color: #6b7368; font-size: 12px; }
 @media (max-width: 800px) { .kpis { grid-template-columns: repeat(2, 1fr); } }
 </style>

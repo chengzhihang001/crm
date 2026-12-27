@@ -189,7 +189,7 @@
         </el-table-column>
         <el-table-column prop="days_since_follow" label="未跟进天数" width="110" align="center">
           <template #default="{ row }">
-            <span style="color: #e6a23c; font-weight: 600">{{ row.days_since_follow }} 天</span>
+            <span style="color: #b45309; font-weight: 600">{{ row.days_since_follow }} 天</span>
           </template>
         </el-table-column>
       </el-table>
@@ -500,13 +500,13 @@ onMounted(() => {
 .stat-value {
   font-size: 28px;
   font-weight: bold;
-  color: #409EFF;
+  color: #1f7a58;
   margin-bottom: 10px;
 }
 
 .stat-label {
   font-size: 14px;
-  color: #909399;
+  color: #6b7368;
 }
 
 .table-card {
@@ -525,7 +525,7 @@ onMounted(() => {
 
 .recycle-rule-card {
   margin-bottom: 20px;
-  border: 1px solid #e4e7ed;
+  border: 1px solid #e4e8e0;
   background: #fafcfa;
 }
 
@@ -540,13 +540,13 @@ onMounted(() => {
 .recycle-rule-title {
   font-size: 15px;
   font-weight: 600;
-  color: #303133;
+  color: #1d2129;
   margin-bottom: 6px;
 }
 
 .recycle-rule-desc {
   font-size: 12px;
-  color: #606266;
+  color: #47524a;
   line-height: 1.6;
   max-width: 760px;
 }
@@ -560,14 +560,14 @@ onMounted(() => {
 
 .days-label {
   font-size: 13px;
-  color: #606266;
+  color: #47524a;
 }
 
 .recycle-dialog-tip {
   margin-bottom: 12px;
   font-size: 13px;
-  color: #606266;
-  background: #fdf6ec;
+  color: #47524a;
+  background: #fef3c7;
   padding: 10px 12px;
   border-radius: 4px;
 }

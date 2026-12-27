@@ -405,10 +405,10 @@ onMounted(() => {
 .toolbar-card :deep(.el-card__body) { padding: 12px 16px; }
 .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 .toolbar-left { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.muted { color: #909399; font-size: 12px; }
+.muted { color: #6b7368; font-size: 12px; }
 .pager { display: flex; justify-content: flex-end; margin-top: 12px; }
 .field-hint { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
-.preset-bar { background: #f6faf8; border: 1px solid #e8f3ee; border-radius: 4px; padding: 8px 10px; }
+.preset-bar { background: #f6faf8; border: 1px solid #eaf4ef; border-radius: 4px; padding: 8px 10px; }
 .detail-body { display: flex; flex-direction: column; gap: 4px; }
-.json-cell { font-size: 12px; color: #606266; word-break: break-all; }
+.json-cell { font-size: 12px; color: #47524a; word-break: break-all; }
 </style>

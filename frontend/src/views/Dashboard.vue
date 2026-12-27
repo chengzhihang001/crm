@@ -391,8 +391,8 @@ const funnelChartRef = ref(null)
 let trendChartInstance = null
 let funnelChartInstance = null
 
-const AXIS_COLOR = '#606266'
-const SPLIT_LINE = { lineStyle: { color: '#ebeef5' } }
+const AXIS_COLOR = '#47524a'
+const SPLIT_LINE = { lineStyle: { color: '#eef1ec' } }
 
 const renderTrendChart = () => {
   if (!trendChartInstance) return
@@ -413,7 +413,7 @@ const renderTrendChart = () => {
     xAxis: {
       type: 'category',
       data: list.map(item => item.month),
-      axisLine: { lineStyle: { color: '#dcdfe6' } },
+      axisLine: { lineStyle: { color: '#cfd6ca' } },
       axisLabel: { color: AXIS_COLOR }
     },
     yAxis: {
@@ -569,8 +569,8 @@ onUnmounted(() => {
   gap: 12px;
   margin-bottom: 16px;
   background: #ffffff;
-  border: 1px solid #e4e7ed;
-  border-radius: 4px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
   padding: 10px 16px;
 }
 
@@ -583,8 +583,8 @@ onUnmounted(() => {
 
 .team-ranking-card {
   margin-top: 16px;
-  border: 1px solid #e4e7ed;
-  border-radius: 4px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
 }
 
 .ranking-header {
@@ -596,7 +596,7 @@ onUnmounted(() => {
 
 .ranking-sub {
   font-size: 12px;
-  color: #909399;
+  color: #6b7368;
   font-weight: 400;
 }
 
@@ -609,8 +609,8 @@ onUnmounted(() => {
   border-radius: 50%;
   font-size: 12px;
   font-weight: 700;
-  background: #f0f2f5;
-  color: #606266;
+  background: #f1f3ef;
+  color: #47524a;
 }
 
 .rank-badge.rank-1 {
@@ -619,7 +619,7 @@ onUnmounted(() => {
 }
 
 .rank-badge.rank-2 {
-  background: #e4e7ed;
+  background: #e4e8e0;
   color: #4e5969;
 }
 
@@ -644,12 +644,12 @@ onUnmounted(() => {
   margin: 0;
   font-size: 17px;
   font-weight: 600;
-  color: #303133;
+  color: #1d2129;
 }
 
 .welcome-text {
   font-size: 13px;
-  color: #606266;
+  color: #47524a;
 }
 
 /* 5 张 KPI 卡等宽同高 */
@@ -661,8 +661,8 @@ onUnmounted(() => {
 }
 
 .stat-card {
-  border: 1px solid #e4e7ed;
-  border-radius: 4px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
   background: #ffffff;
 }
 
@@ -683,7 +683,7 @@ onUnmounted(() => {
 
 .stat-card-title {
   font-size: 13px;
-  color: #606266;
+  color: #47524a;
 }
 
 .stat-card-icon {
@@ -701,7 +701,7 @@ onUnmounted(() => {
 .stat-card-value {
   font-size: 24px;
   font-weight: 600;
-  color: #303133;
+  color: #1d2129;
   line-height: 1.3;
   margin: 8px 0 6px;
   white-space: nowrap;
@@ -711,7 +711,7 @@ onUnmounted(() => {
 
 .stat-card-sub {
   font-size: 12px;
-  color: #909399;
+  color: #6b7368;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -719,8 +719,8 @@ onUnmounted(() => {
 
 .win-overview-card {
   margin-bottom: 16px;
-  border: 1px solid #e4e7ed;
-  border-radius: 4px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
 }
 
 .win-overview-card :deep(.el-card__body) {
@@ -733,21 +733,21 @@ onUnmounted(() => {
 
 .win-rate-block {
   min-width: 230px;
-  border-right: 1px solid #ebeef5;
+  border-right: 1px solid #eef1ec;
   padding-right: 28px;
 }
 
 .win-rate-title {
   font-size: 14px;
   font-weight: 600;
-  color: #303133;
+  color: #1d2129;
 }
 
 .win-rate-tag {
   margin-left: 6px;
   font-size: 12px;
   font-weight: 400;
-  color: #909399;
+  color: #6b7368;
 }
 
 .win-rate-value {
@@ -761,13 +761,13 @@ onUnmounted(() => {
 .win-rate-value.is-empty {
   font-size: 20px;
   font-weight: 500;
-  color: #909399;
+  color: #6b7368;
   line-height: 42px;
 }
 
 .win-rate-sub {
   font-size: 12px;
-  color: #606266;
+  color: #47524a;
 }
 
 .won-num {
@@ -785,7 +785,7 @@ onUnmounted(() => {
 
 .lost-reasons-title {
   font-size: 13px;
-  color: #606266;
+  color: #47524a;
   margin-bottom: 8px;
 }
 
@@ -797,7 +797,7 @@ onUnmounted(() => {
 
 .lost-reasons-empty {
   font-size: 12px;
-  color: #909399;
+  color: #6b7368;
 }
 
 /* 4 个工作清单等宽且固定主体高度 */
@@ -809,13 +809,13 @@ onUnmounted(() => {
 }
 
 .worklist-card {
-  border: 1px solid #e4e7ed;
-  border-radius: 4px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
 }
 
 .worklist-card :deep(.el-card__header) {
   padding: 12px 14px;
-  border-bottom: 1px solid #ebeef5;
+  border-bottom: 1px solid #eef1ec;
 }
 
 .worklist-card :deep(.el-card__body) {
@@ -839,7 +839,7 @@ onUnmounted(() => {
 .header-title {
   font-size: 14px;
   font-weight: 600;
-  color: #303133;
+  color: #1d2129;
   white-space: nowrap;
 }
 
@@ -860,7 +860,7 @@ onUnmounted(() => {
 
 .title-hint {
   font-size: 11px;
-  color: #909399;
+  color: #6b7368;
   white-space: nowrap;
 }
 
@@ -870,7 +870,8 @@ onUnmounted(() => {
 }
 
 .worklist-body {
-  height: 225px;
+  min-height: 120px;
+  max-height: 225px;
   overflow: hidden;
 }
 
@@ -882,7 +883,7 @@ onUnmounted(() => {
   gap: 8px;
   padding: 4px 6px;
   margin: 0 -2px;
-  border-bottom: 1px dashed #ebeef5;
+  border-bottom: 1px dashed #eef1ec;
   border-radius: 4px;
   cursor: pointer;
   box-sizing: border-box;
@@ -903,7 +904,7 @@ onUnmounted(() => {
 
 .item-title {
   font-size: 13px;
-  color: #303133;
+  color: #1d2129;
   line-height: 18px;
   white-space: nowrap;
   overflow: hidden;
@@ -912,7 +913,7 @@ onUnmounted(() => {
 
 .item-sub {
   font-size: 11px;
-  color: #909399;
+  color: #6b7368;
   line-height: 15px;
   white-space: nowrap;
   overflow: hidden;
@@ -928,11 +929,11 @@ onUnmounted(() => {
 }
 
 .worklist-empty {
-  height: 100%;
+  height: 120px;
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #909399;
+  color: #6b7368;
   font-size: 13px;
 }
 
@@ -945,8 +946,8 @@ onUnmounted(() => {
 }
 
 .chart-card {
-  border: 1px solid #e4e7ed;
-  border-radius: 4px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
 }
 
 .chart-container {

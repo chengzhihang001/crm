@@ -3,7 +3,7 @@
     <!-- 移动端遮罩 -->
     <div v-if="sidebarShow && !isEmbed" class="sidebar-mask" @click="sidebarShow = false"></div>
     <!-- 侧边栏（内嵌工作台时隐藏，避免与工作台导航重复） -->
-    <el-aside v-if="!isEmbed" width="200px" class="sidebar" :class="{ show: sidebarShow }">
+    <el-aside v-if="!isEmbed" width="208px" class="sidebar" :class="{ show: sidebarShow }">
       <div class="sidebar-header">
         <div class="logo-wrapper">
           <div class="logo-icon">
@@ -19,9 +19,9 @@
         :default-active="activeMenu"
         router
         class="sidebar-menu"
-        background-color="#ffffff"
-        text-color="#303133"
-        active-text-color="#1f7a58"
+        background-color="transparent"
+        text-color="#b9d0c4"
+        active-text-color="#ffffff"
         @select="sidebarShow = false"
       >
         <!-- 介绍人账号仅显示门户入口 -->
@@ -305,10 +305,10 @@ const submitPassword = async () => {
   overflow: hidden;
 }
 
-/* 浅色传统侧边栏 */
+/* 墨绿渐变侧边栏：与工作台顶部导航同一色系 */
 .sidebar {
-  background: #ffffff;
-  border-right: 1px solid #e4e7ed;
+  background: var(--sidebar-bg);
+  border-right: none;
   box-shadow: none;
   display: flex;
   flex-direction: column;
@@ -321,7 +321,7 @@ const submitPassword = async () => {
   display: flex;
   align-items: center;
   padding: 0 16px;
-  border-bottom: 1px solid #e4e7ed;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
 }
 
 .logo-wrapper {
@@ -335,8 +335,8 @@ const submitPassword = async () => {
   width: 32px;
   height: 32px;
   flex-shrink: 0;
-  background: #1f7a58;
-  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.16);
+  border-radius: 8px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -345,12 +345,12 @@ const submitPassword = async () => {
 
 .logo-text h1 {
   margin: 0;
-  font-size: 17px;
+  font-size: 16.5px;
   font-weight: 600;
-  color: #303133;
+  color: #ffffff;
 }
 
-/* 菜单平铺：40px 行高，超出才滚动 */
+/* 菜单平铺：40px 行高，项内收圆角，超出才滚动 */
 .sidebar-menu {
   flex: 1;
   overflow-y: auto;
@@ -362,33 +362,37 @@ const submitPassword = async () => {
 .sidebar-menu :deep(.el-menu-item) {
   height: 40px;
   line-height: 40px;
-  margin: 0;
-  padding: 0 16px !important;
-  border-radius: 0;
-  font-size: 14px;
-  color: #303133;
+  margin: 2px 8px;
+  padding: 0 12px !important;
+  border-radius: 6px;
+  font-size: 13.5px;
+  color: #b9d0c4;
 }
 
 .sidebar-menu :deep(.el-menu-item .el-icon) {
   font-size: 16px;
   margin-right: 10px;
-  color: #606266;
+  color: #b9d0c4;
 }
 
 .sidebar-menu :deep(.el-menu-item:hover) {
-  background-color: #f5f7fa !important;
-  color: #1f7a58;
+  background-color: rgba(255, 255, 255, 0.1) !important;
+  color: #ffffff;
+}
+
+.sidebar-menu :deep(.el-menu-item:hover .el-icon) {
+  color: #ffffff;
 }
 
 .sidebar-menu :deep(.el-menu-item.is-active) {
-  background-color: #e8f3ee !important;
-  color: #1f7a58 !important;
+  background-color: rgba(255, 255, 255, 0.16) !important;
+  color: #ffffff !important;
   font-weight: 600;
-  box-shadow: inset 3px 0 0 #1f7a58;
+  box-shadow: inset 3px 0 0 #8fd3b4;
 }
 
 .sidebar-menu :deep(.el-menu-item.is-active .el-icon) {
-  color: #1f7a58;
+  color: #ffffff;
 }
 
 /* 主容器 */
@@ -401,8 +405,8 @@ const submitPassword = async () => {
 
 .header {
   height: 56px;
-  background: #ffffff;
-  border-bottom: 1px solid #e4e7ed;
+  background: var(--header-bg);
+  border-bottom: 1px solid var(--border-color);
   box-shadow: none;
   display: flex;
   align-items: center;
@@ -437,14 +441,14 @@ const submitPassword = async () => {
   width: 32px;
   height: 32px;
   margin: 0 !important;
-  color: #606266;
+  color: var(--text-secondary);
   background: #ffffff;
 }
 
 .header-action-btn:hover {
-  color: #1f7a58;
-  border-color: #1f7a58;
-  background: #eaf4ef;
+  color: var(--primary-color);
+  border-color: var(--primary-color);
+  background: var(--primary-color-light);
 }
 
 .user-dropdown {
@@ -453,34 +457,37 @@ const submitPassword = async () => {
   gap: 8px;
   cursor: pointer;
   padding: 4px 8px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
 }
 
 .user-dropdown:hover {
-  background: #f5f7fa;
+  background: var(--hover-bg);
 }
 
 .user-name {
-  font-size: 14px;
-  color: #303133;
-  font-weight: 400;
+  font-size: 13.5px;
+  color: var(--text-primary);
+  font-weight: 500;
 }
 
 .arrow-icon {
   font-size: 12px;
-  color: #909399;
+  color: var(--text-muted);
 }
 
 .main {
   flex: 1;
-  background: #f0f2f5;
-  padding: 20px;
+  background: var(--bg-color);
+  padding: 16px 20px;
   overflow-y: auto;
   overflow-x: hidden;
 }
 
+/* 内嵌工作台：顶栏融入页面底色，避免与工作台导航形成双层标题栏 */
 .embed-header {
-  padding: 0 14px !important;
+  padding: 0 16px !important;
+  background: var(--bg-color);
+  border-bottom: none;
 }
 
 .embed-header .header-left {
@@ -490,7 +497,7 @@ const submitPassword = async () => {
 }
 
 .embed-main {
-  padding: 10px !important;
+  padding: 2px 16px 16px !important;
 }
 
 @media (max-width: 1200px) {
@@ -499,11 +506,11 @@ const submitPassword = async () => {
   }
 
   .logo-text h1 {
-    font-size: 16px;
+    font-size: 15px;
   }
 
   .main {
-    padding: 16px;
+    padding: 14px 16px;
   }
 }
 
